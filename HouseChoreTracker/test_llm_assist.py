@@ -230,9 +230,176 @@ class OutputAndClientTests(unittest.TestCase):
     def test_schema_matches_what_parse_output_accepts(self) -> None:
         schema = llm_assist.RESPONSE_SCHEMA
         self.assertEqual(schema["properties"]["kind"]["enum"], list(llm_assist.KINDS))
-        self.assertEqual(set(schema["properties"]["intent"]["enum"]), {*llm_assist.INTENTS, None})
-        self.assertEqual(set(schema["properties"]["slots"]["properties"]), set(llm_assist.SLOT_NAMES))
-        self.assertFalse(schema["properties"]["slots"]["additionalProperties"])
+        action = schema["properties"]["actions"]["items"]
+        self.assertEqual(set(action["properties"]["intent"]["enum"]), set(llm_assist.INTENTS))
+        self.assertEqual(set(action["properties"]["slots"]["properties"]), set(llm_assist.SLOT_NAMES))
+        self.assertFalse(action["properties"]["slots"]["additionalProperties"])
+
+
+class ActionListTests(unittest.TestCase):
+    """FR3/FR11: the model answers with a list of actions."""
+
+    @staticmethod
+    def answer(actions: list[dict], kind: str = "action") -> str:
+        return json.dumps({"kind": kind, "actions": actions, "suggestions": [], "confidence": 0.9})
+
+    def test_request_schema_has_actions_and_no_top_level_intent(self) -> None:
+        import requests
+        from unittest import mock
+
+        response = mock.Mock(status_code=200)
+        response.json.return_value = {"choices": [{"message": {"content": "{}"}}]}
+        with mock.patch.object(requests, "post", return_value=response) as post:
+            llm_assist.LlmClient("http://mini:11434/v1", "qwen3.6:35b", 8).complete([])
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["response_format"]["type"], "json_schema")
+        self.assertTrue(payload["response_format"]["json_schema"]["strict"])
+        self.assertEqual(payload["response_format"]["json_schema"]["name"], "interpretation")
+        self.assertEqual(payload["temperature"], 0)
+        schema = payload["response_format"]["json_schema"]["schema"]
+        self.assertIn("actions", schema["properties"])
+        self.assertNotIn("intent", schema["properties"])
+        self.assertNotIn("slots", schema["properties"])
+        self.assertEqual(schema["required"], ["kind", "actions", "suggestions", "confidence"])
+        items = schema["properties"]["actions"]
+        self.assertNotIn("maxItems", items)
+        self.assertEqual(set(items["items"]["properties"]["intent"]["enum"]), set(llm_assist.INTENTS))
+
+    def test_client_uses_the_given_schema_and_name(self) -> None:
+        import requests
+        from unittest import mock
+
+        response = mock.Mock(status_code=200)
+        response.json.return_value = {"choices": [{"message": {"content": "{}"}}]}
+        other = {"type": "object", "properties": {}, "additionalProperties": False}
+        with mock.patch.object(requests, "post", return_value=response) as post:
+            llm_assist.LlmClient("http://mini:11434/v1", "m", 8).complete([], schema=other, schema_name="selection")
+        json_schema = post.call_args.kwargs["json"]["response_format"]["json_schema"]
+        self.assertIs(json_schema["schema"], other)
+        self.assertEqual(json_schema["name"], "selection")
+
+    def test_three_actions_in_order(self) -> None:
+        result = llm_assist.parse_output(self.answer([
+            {"intent": "mark_done", "slots": {"chore": "Bad putzen"}},
+            {"intent": "add_chore", "slots": {"name": "Fenster", "schedule": "every week"}},
+            {"intent": "delete_chore", "slots": {"chore": "Müll rausbringen"}},
+        ]))
+        self.assertEqual([a.intent for a in result.actions], ["mark_done", "add_chore", "delete_chore"])
+        self.assertTrue(all(isinstance(a, llm_assist.Action) for a in result.actions))
+        self.assertEqual(result.actions[1].slots["schedule"], "every week")
+        self.assertIsNone(result.actions[1].slots["chore"])
+        self.assertEqual(set(result.actions[2].slots), set(llm_assist.SLOT_NAMES))
+        self.assertEqual(result.intent, "mark_done")
+        self.assertEqual(result.slots["chore"], "Bad putzen")
+
+    def test_old_shape_becomes_one_action(self) -> None:
+        result = llm_assist.parse_output(
+            '{"kind":"action","intent":"mark_done","slots":{"chore":"Bad putzen","member":"Anna"},'
+            '"suggestions":[],"confidence":0.9}'
+        )
+        self.assertEqual(len(result.actions), 1)
+        self.assertEqual(result.actions[0].intent, "mark_done")
+        self.assertEqual(result.actions[0].slots["chore"], "Bad putzen")
+        self.assertEqual(result.actions[0].slots["member"], "Anna")
+
+    def test_unknown_intent_is_dropped(self) -> None:
+        result = llm_assist.parse_output(self.answer([
+            {"intent": "launch_rocket", "slots": {}},
+            {"intent": "mark_done", "slots": {"chore": "Bad putzen"}},
+        ]))
+        self.assertEqual([a.intent for a in result.actions], ["mark_done"])
+
+    def test_only_unknown_intents_is_none(self) -> None:
+        self.assertIsNone(llm_assist.parse_output(self.answer([{"intent": "launch_rocket", "slots": {}}])))
+        self.assertIsNone(llm_assist.parse_output(self.answer([])))
+
+    def test_no_limit_on_actions(self) -> None:
+        actions = [{"intent": "mark_done", "slots": {"chore": f"Aufgabe {i}"}} for i in range(15)]
+        result = llm_assist.parse_output(self.answer(actions))
+        self.assertEqual(len(result.actions), 15)
+
+    def test_identical_actions_are_merged(self) -> None:
+        result = llm_assist.parse_output(self.answer([
+            {"intent": "mark_done", "slots": {"chore": "Bad putzen"}},
+            {"intent": "mark_done", "slots": {"chore": " Bad putzen ", "member": None}},
+        ]))
+        self.assertEqual(len(result.actions), 1)
+
+    def test_chatter_has_no_actions(self) -> None:
+        result = llm_assist.parse_output(self.answer([], kind="chatter"))
+        self.assertEqual(result.actions, [])
+        self.assertIsNone(result.intent)
+        self.assertEqual(set(result.slots), set(llm_assist.SLOT_NAMES))
+        self.assertTrue(all(value is None for value in result.slots.values()))
+
+
+class SelectionTests(unittest.TestCase):
+    """FR14: the subset reader turns an answer to the numbered list into the numbers to keep."""
+
+    class _SelectionFake:
+        def __init__(self, answer: object) -> None:
+            self.answer = answer
+            self.calls: list[tuple[list[dict], dict]] = []
+
+        def complete(self, messages: list[dict], **kwargs: object) -> str | None:
+            self.calls.append((messages, kwargs))
+            if isinstance(self.answer, BaseException):
+                raise self.answer
+            return self.answer
+
+    ENTRIES = [(1, "Bad putzen erledigt"), (2, "Neue Aufgabe: Fenster"), (3, "Müll done by Max"), (4, "Lösche Staubsaugen")]
+
+    def test_valid_selection(self) -> None:
+        result = llm_assist.parse_selection('{"kind":"selection","keep":[1,2,4]}')
+        self.assertEqual(result.kind, "selection")
+        self.assertEqual(result.keep, [1, 2, 4])
+
+    def test_keep_is_deduplicated_and_sorted(self) -> None:
+        self.assertEqual(llm_assist.parse_selection('{"kind":"selection","keep":[3,1,3]}').keep, [1, 3])
+
+    def test_unknown_kind_is_none(self) -> None:
+        self.assertIsNone(llm_assist.parse_selection('{"kind":"maybe","keep":[1]}'))
+
+    def test_keep_with_a_string_is_none(self) -> None:
+        self.assertIsNone(llm_assist.parse_selection('{"kind":"selection","keep":[1,"2"]}'))
+        self.assertIsNone(llm_assist.parse_selection('{"kind":"selection","keep":[true]}'))
+
+    def test_garbage_is_none(self) -> None:
+        self.assertIsNone(llm_assist.parse_selection("not json at all"))
+        self.assertIsNone(llm_assist.parse_selection(""))
+        self.assertIsNone(llm_assist.parse_selection(None))
+
+    def test_schema_matches_what_parse_selection_accepts(self) -> None:
+        schema = llm_assist.SELECTION_SCHEMA
+        self.assertEqual(schema["properties"]["kind"]["enum"], list(llm_assist.SELECTION_KINDS))
+        self.assertEqual(schema["properties"]["keep"]["items"]["type"], "integer")
+
+    def test_select_subset_sends_selection_schema_entries_and_answer(self) -> None:
+        fake = self._SelectionFake('{"kind":"selection","keep":[1,2,4]}')
+        selection, raw, latency_ms = llm_assist.select_subset(fake, self.ENTRIES, "ohne das mit max", "de")
+        self.assertEqual(selection.keep, [1, 2, 4])
+        self.assertEqual(selection.latency_ms, latency_ms)
+        self.assertEqual(raw, '{"kind":"selection","keep":[1,2,4]}')
+        messages, kwargs = fake.calls[0]
+        self.assertEqual(kwargs["schema_name"], "selection")
+        self.assertIs(kwargs["schema"], llm_assist.SELECTION_SCHEMA)
+        self.assertEqual(messages[0]["content"], llm_assist.SELECTION_PROMPT)
+        user = messages[-1]["content"]
+        for number, summary in self.ENTRIES:
+            self.assertIn(f"{number}. {summary}", user)
+        self.assertIn("ohne das mit max", user)
+
+    def test_select_subset_fails_open_on_client_exception(self) -> None:
+        selection, raw, latency_ms = llm_assist.select_subset(
+            self._SelectionFake(RuntimeError("boom")), self.ENTRIES, "nur 1", "de"
+        )
+        self.assertIsNone(selection)
+        self.assertEqual(raw, "")
+        self.assertIsInstance(latency_ms, int)
+
+    def test_select_subset_reraises_model_cold(self) -> None:
+        with self.assertRaises(llm_assist.ModelCold):
+            llm_assist.select_subset(self._SelectionFake(llm_assist.ModelCold()), self.ENTRIES, "nur 1", "de")
 
 
 class DialogueFillTests(LlmAssistTestCase):
@@ -493,6 +660,132 @@ class ConfigTests(unittest.TestCase):
         parsed = llm_assist.parse_output("```json\n" + llm_output(intent="show", what="list") + "\n```")
         self.assertEqual(parsed.intent, "show")
         self.assertEqual(parsed.slots["what"], "list")
+
+
+class PlanActionTests(LlmAssistTestCase):
+    """Task 6: _llm_plan_action checks one action against a chore list and writes nothing."""
+
+    def action(self, intent: str, **slots) -> llm_assist.Action:
+        full = {name: None for name in llm_assist.SLOT_NAMES}
+        full.update(slots)
+        return llm_assist.Action(intent, full)
+
+    def plan(self, intent: str, chore_names: list[str], batch: bool = False, **slots) -> dict:
+        from commands import _llm_plan_action
+
+        return _llm_plan_action(self.storage, self.action(intent, **slots), SENDER, SCOPE, "de", chore_names, batch=batch)
+
+    def snapshot(self) -> list[str]:
+        import sqlite3
+
+        conn = sqlite3.connect(os.path.join(self.tmp.name, "chores.db"))
+        try:
+            return list(conn.iterdump())
+        finally:
+            conn.close()
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.add_existing("Bad putzen")
+        self.before = self.snapshot()
+
+    def tearDown(self) -> None:
+        self.assertEqual(self.snapshot(), self.before, "_llm_plan_action wrote to storage")
+        super().tearDown()
+
+    def test_canonical_in_matches_case_insensitive(self) -> None:
+        from commands import _canonical_in
+
+        self.assertEqual(_canonical_in(["Bad putzen", "Küche"], "  bad PUTZEN "), "Bad putzen")
+        self.assertIsNone(_canonical_in(["Bad putzen"], "Keller"))
+
+    def test_mark_done_on_a_name_only_in_the_list(self) -> None:
+        result = self.plan("mark_done", ["Bad putzen", "Fenster putzen"], chore="fenster putzen")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["plan"], {"type": "command", "command": "erledigt Fenster putzen"})
+        self.assertEqual(result["command"], "erledigt Fenster putzen")
+        self.assertFalse(result["show"])
+        self.assertEqual(result["names_after"], ["Bad putzen", "Fenster putzen"])
+
+    def test_unknown_chore_fails_without_gap(self) -> None:
+        result = self.plan("mark_done", ["Bad putzen"], chore="Keller")
+        self.assertFalse(result["ok"])
+        self.assertIsNone(result["gap"])
+        self.assertEqual(result["label"], "Keller")
+
+    def test_names_after_add_rename_delete(self) -> None:
+        added = self.plan("add_chore", ["Bad putzen"], batch=True, name="Fenster putzen", schedule="every 2 weeks")
+        self.assertTrue(added["ok"])
+        self.assertEqual(added["names_after"], ["Bad putzen", "Fenster putzen"])
+        renamed = self.plan("rename_chore", ["Bad putzen", "Küche"], chore="Bad putzen", new_name="Badezimmer")
+        self.assertTrue(renamed["ok"])
+        self.assertEqual(renamed["names_after"], ["Badezimmer", "Küche"])
+        edited = self.plan("edit_chore", ["Bad putzen"], chore="Bad putzen", field="name", value="Bad")
+        self.assertTrue(edited["ok"])
+        self.assertEqual(edited["names_after"], ["Bad"])
+        deleted = self.plan("delete_chore", ["Bad putzen", "Küche"], chore="bad putzen")
+        self.assertTrue(deleted["ok"])
+        self.assertEqual(deleted["names_after"], ["Küche"])
+        self.assertEqual(deleted["plan"], {"type": "command", "command": "lösche Bad putzen"})
+
+    def test_add_without_schedule_is_a_gap(self) -> None:
+        for batch in (False, True):
+            result = self.plan("add_chore", ["Bad putzen"], batch=batch, name="Staubsaugen")
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["gap"], "schedule")
+
+    def test_add_without_name_or_existing_name_fails(self) -> None:
+        self.assertEqual(self.plan("add_chore", [], batch=True, schedule="every day")["gap"], "name")
+        existing = self.plan("add_chore", ["Bad putzen"], batch=True, name="bad putzen", schedule="every day")
+        self.assertFalse(existing["ok"])
+        self.assertIsNone(existing["gap"])
+
+    def test_single_add_without_time_is_a_gap(self) -> None:
+        result = self.plan("add_chore", ["Bad putzen"], name="Staubsaugen", schedule="every 2 weeks")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["gap"], "remind_time")
+
+    def test_batch_add_takes_defaults_and_names_them(self) -> None:
+        result = self.plan("add_chore", ["Bad putzen"], batch=True, name="Staubsaugen", schedule="every 2 weeks")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["plan"]["type"], "add")
+        self.assertIsNone(result["plan"]["remind"])
+        self.assertTrue(result["plan"]["count_stats"])
+        self.assertFalse(result["plan"]["confirm"])
+        self.assertIn("Staubsaugen", result["summary"])
+        self.assertIn("08:00", result["summary"])
+        self.assertIn("ohne Bestätigung", result["summary"])
+
+    def test_batch_once_names_the_stats_default(self) -> None:
+        result = self.plan("add_once", ["Bad putzen"], batch=True, name="Keller", schedule="in 2 days")
+        self.assertTrue(result["ok"])
+        self.assertIn("zählt in der Statistik", result["summary"])
+
+    def test_missing_details_fail(self) -> None:
+        cases = [
+            ("rename_chore", {"chore": "Bad putzen"}, "new_name"),
+            ("edit_chore", {"chore": "Bad putzen"}, "field"),
+            ("edit_chore", {"chore": "Bad putzen", "field": "schedule"}, "value"),
+            ("vacation", {"when": "1 week"}, "duration"),
+            ("vacation", {}, "when"),
+        ]
+        for intent, slots, gap in cases:
+            for batch in (False, True):
+                result = self.plan(intent, ["Bad putzen"], batch=batch, **slots)
+                self.assertFalse(result["ok"], (intent, slots))
+                self.assertEqual(result["gap"], gap, (intent, slots))
+        self.assertFalse(self.plan("set_name", ["Bad putzen"], batch=True)["ok"])
+
+    def test_unknown_member_fails(self) -> None:
+        result = self.plan("mark_done", ["Bad putzen"], chore="Bad putzen", member="Zoe")
+        self.assertFalse(result["ok"])
+        self.assertIn("Zoe", result["reason"])
+
+    def test_show_is_ok_and_flagged(self) -> None:
+        result = self.plan("show", ["Bad putzen"], what="list")
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["show"])
+        self.assertEqual(result["command"], "liste")
 
 
 if __name__ == "__main__":

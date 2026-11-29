@@ -49,25 +49,36 @@ SLOT_NAMES = (
 )
 _BOOL_SLOTS = {"done_confirmation", "count_stats"}
 
-# Enforced by the server (constrained decoding). Slots are optional: the model leaves out the ones
-# it has no value for, which keeps answers short; parse_output fills them with None.
+# Enforced by the server (constrained decoding). One entry in "actions" per request in the message,
+# no upper limit; chatter/unclear answer with an empty list. Slots are optional: the model leaves out
+# the ones it has no value for, which keeps answers short; parse_output fills them with None.
 RESPONSE_SCHEMA = {
     "type": "object",
     "properties": {
         "kind": {"type": "string", "enum": list(KINDS)},
-        "intent": {"type": ["string", "null"], "enum": [*INTENTS, None]},
-        "slots": {
-            "type": "object",
-            "properties": {
-                name: {"type": ["boolean", "null"]} if name in _BOOL_SLOTS else {"type": ["string", "null"]}
-                for name in SLOT_NAMES
+        "actions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "intent": {"type": "string", "enum": list(INTENTS)},
+                    "slots": {
+                        "type": "object",
+                        "properties": {
+                            name: {"type": ["boolean", "null"]} if name in _BOOL_SLOTS else {"type": ["string", "null"]}
+                            for name in SLOT_NAMES
+                        },
+                        "additionalProperties": False,
+                    },
+                },
+                "required": ["intent", "slots"],
+                "additionalProperties": False,
             },
-            "additionalProperties": False,
         },
         "suggestions": {"type": "array", "items": {"type": "string"}},
         "confidence": {"type": "number"},
     },
-    "required": ["kind", "intent", "slots", "suggestions", "confidence"],
+    "required": ["kind", "actions", "suggestions", "confidence"],
     "additionalProperties": False,
 }
 
@@ -77,10 +88,17 @@ Users write German or English. The bot sits in group chats, so most messages are
 to each other - that is "chatter".
 
 Reply with exactly one JSON object and nothing else (no markdown, no explanation):
-{"kind": "action"|"unclear"|"chatter", "intent": <intent or null>, "slots": {...}, "suggestions": [...], "confidence": 0..1}
+{"kind": "action"|"unclear"|"chatter", "actions": [{"intent": <intent>, "slots": {...}}, ...], "suggestions": [...], "confidence": 0..1}
+
+actions: one entry per request in the message, in the order the message makes them. A message may hold any
+number of requests; there is no limit. "X und Y sind sauber" / "X and Y are done" is two mark_done actions.
+A chore that an earlier action of the same message creates (add_chore/add_once) or renames may be used as
+"chore" in a later action, spelled as that action's name / new_name. Leave out parts of the message that are
+chatter: a message that holds at least one request for the bot is kind "action", even when the rest is
+chatter. For kind "chatter" or "unclear", actions is [].
 
 kind:
-- "action": the message asks the bot to do or show something listed below.
+- "action": the message asks the bot to do or show at least one thing listed below.
 - "unclear": the message is clearly meant for the bot, but you cannot tell what it wants.
 - "chatter": anything else (people talking, jokes, thanks, emojis, questions to other people, asking another
   person to do something). When in doubt between
@@ -92,7 +110,7 @@ slots: only the slots the message gives a value for; leave out everything else. 
 Intents and their slots:
 - add_chore: a new recurring chore, or an open task without any date ("ohne termin", "irgendwann", "no schedule"
   -> schedule "none"). name, schedule, remind_time, done_confirmation
-- add_once: a new one-time task due on a specific day. name, schedule (when it is due), remind_time, count_stats,
+- add_once: a new one-time task due on a specific day (a task without any date is add_chore, never add_once). name, schedule (when it is due), remind_time, count_stats,
   done_confirmation
 - mark_done: a chore was done. chore, member (only if the message says someone other than the sender did it,
   or that it should be credited to someone else)
@@ -107,14 +125,15 @@ Intents and their slots:
 Slot formats (use exactly these, the bot parses them literally):
 - name / new_name: a short task title from the user's own words, capitalised. Keep their words and spelling;
   only drop articles and turn "zu"/"to" phrases into the base form ("den vermieter anzurufen" -> "Vermieter anrufen",
-  "to water the plants" -> "Water the plants", "Fensterputzen" stays "Fensterputzen").
+  "to water the plants" -> "Water the plants"). Never split or join words: "Fensterputzen" stays "Fensterputzen".
 - display_name: the name exactly as the sender wrote it.
 - member: copied exactly from the list of group members below (match it case-insensitively). Leave it out
   when the sender did the chore themselves ("ich", "I", "wir", "we").
-- chore: must be copied exactly from the list of existing chores below. If no existing chore fits, use null.
+- chore: must be copied exactly from the list of existing chores below, or from the name / new_name of an
+  earlier action in the same message. If none fits, use null.
 - schedule (recurring): "every day", "every 2 days", "every week", "every 2 weeks", "every month",
   "every 3 months", "every monday" ... "every sunday", or "none" for a task without any schedule.
-  A weekday schedule always means weekly; "every second Monday" becomes "every 2 weeks".
+  A weekday schedule always means weekly; "every second Monday" / "every other Monday" becomes "every 2 weeks".
 - schedule (add_once): "today", "tomorrow", "monday" ... "sunday" (the next one), or a count without
   "in": "2 days" (for "in 2 days"/"übermorgen"), "1 week".
 - remind_time: 24h "HH:MM" like "08:00" or "19:30"; "anytime" if the user says the time does not matter.
@@ -135,35 +154,57 @@ suggestions: up to 3 bot commands that would help the user, written in the user'
 
 confidence: how sure you are that kind and intent are right (0 to 1).
 
-Examples (existing chores: Bad putzen, Müll rausbringen):
-"bad ist sauber" -> {"kind":"action","intent":"mark_done","slots":{"chore":"Bad putzen"},"suggestions":[],"confidence":0.9}
-"I took the trash out" -> {"kind":"action","intent":"mark_done","slots":{"chore":"Müll rausbringen"},"suggestions":[],"confidence":0.85}
-"Anna hat das Bad geputzt" (group members: Anna, Max) -> {"kind":"action","intent":"mark_done","slots":{"chore":"Bad putzen","member":"Anna"},"suggestions":[],"confidence":0.9}
-"Müll ist raus, bitte Max gutschreiben" (group members: Anna, Max) -> {"kind":"action","intent":"mark_done","slots":{"chore":"Müll rausbringen","member":"Max"},"suggestions":[],"confidence":0.85}
+Examples (existing chores: Bad putzen, Müll rausbringen, Küche):
+"bad ist sauber" -> {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Bad putzen"}}],"suggestions":[],"confidence":0.9}
+"I took the trash out" -> {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Müll rausbringen"}}],"suggestions":[],"confidence":0.85}
+"Anna hat das Bad geputzt" (group members: Anna, Max) -> {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Bad putzen","member":"Anna"}}],"suggestions":[],"confidence":0.9}
+"Müll ist raus, bitte Max gutschreiben" (group members: Anna, Max) -> {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Müll rausbringen","member":"Max"}}],"suggestions":[],"confidence":0.85}
 "Erinner uns jeden Montag um 8 ans Fensterputzen, jemand muss es bestätigen" ->
-  {"kind":"action","intent":"add_chore","slots":{"name":"Fensterputzen","schedule":"every monday","remind_time":"08:00","done_confirmation":true},"suggestions":[],"confidence":0.9}
-"neue aufgabe staubsaugen alle 2 wochen" -> {"kind":"action","intent":"add_chore","slots":{"name":"Staubsaugen","schedule":"every 2 weeks"},"suggestions":[],"confidence":0.9}
-"aufgabe fahrrad reparieren, kein termin" -> {"kind":"action","intent":"add_chore","slots":{"name":"Fahrrad reparieren","schedule":"none"},"suggestions":[],"confidence":0.9}
+  {"kind":"action","actions":[{"intent":"add_chore","slots":{"name":"Fensterputzen","schedule":"every monday","remind_time":"08:00","done_confirmation":true}}],"suggestions":[],"confidence":0.9}
+"neue aufgabe staubsaugen alle 2 wochen" -> {"kind":"action","actions":[{"intent":"add_chore","slots":{"name":"Staubsaugen","schedule":"every 2 weeks"}}],"suggestions":[],"confidence":0.9}
+"aufgabe fahrrad reparieren, kein termin" -> {"kind":"action","actions":[{"intent":"add_chore","slots":{"name":"Fahrrad reparieren","schedule":"none"}}],"suggestions":[],"confidence":0.9}
 "remind me tomorrow evening to call the landlord" ->
-  {"kind":"action","intent":"add_once","slots":{"name":"Call the landlord","schedule":"tomorrow","remind_time":"19:00"},"suggestions":[],"confidence":0.85}
-"was steht noch an?" -> {"kind":"action","intent":"show","slots":{"what":"list"},"suggestions":[],"confidence":0.85}
-"ich bin ab nächster woche 2 wochen im urlaub" -> {"kind":"action","intent":"vacation","slots":{"when":"1 week","duration":"2 weeks"},"suggestions":[],"confidence":0.8}
-"Müll bitte nur noch dienstags" -> {"kind":"action","intent":"edit_chore","slots":{"chore":"Müll rausbringen","field":"schedule","value":"every tuesday"},"suggestions":[],"confidence":0.8}
-"wer kommt heute zum essen?" -> {"kind":"chatter","intent":null,"slots":{},"suggestions":[],"confidence":0.95}
-"haha 😂" -> {"kind":"chatter","intent":null,"slots":{},"suggestions":[],"confidence":0.95}
-"bot, kannst du das mit dem ding machen" -> {"kind":"unclear","intent":null,"slots":{},"suggestions":["hilfe","liste"],"confidence":0.7}
+  {"kind":"action","actions":[{"intent":"add_once","slots":{"name":"Call the landlord","schedule":"tomorrow","remind_time":"19:00"}}],"suggestions":[],"confidence":0.85}
+"was steht noch an?" -> {"kind":"action","actions":[{"intent":"show","slots":{"what":"list"}}],"suggestions":[],"confidence":0.85}
+"ich bin ab nächster woche 2 wochen im urlaub" -> {"kind":"action","actions":[{"intent":"vacation","slots":{"when":"1 week","duration":"2 weeks"}}],"suggestions":[],"confidence":0.8}
+"Müll bitte nur noch dienstags" -> {"kind":"action","actions":[{"intent":"edit_chore","slots":{"chore":"Müll rausbringen","field":"schedule","value":"every tuesday"}}],"suggestions":[],"confidence":0.8}
+"bad und küche sind sauber" -> {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Bad putzen"}},{"intent":"mark_done","slots":{"chore":"Küche"}}],"suggestions":[],"confidence":0.9}
+"müll ist raus, neue aufgabe blumen gießen jeden sonntag" ->
+  {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Müll rausbringen"}},{"intent":"add_chore","slots":{"name":"Blumen gießen","schedule":"every sunday"}}],"suggestions":[],"confidence":0.9}
+"new chore windows every month, and windows is done" ->
+  {"kind":"action","actions":[{"intent":"add_chore","slots":{"name":"Windows","schedule":"every month"}},{"intent":"mark_done","slots":{"chore":"Windows"}}],"suggestions":[],"confidence":0.9}
+"küche erledigt, lösch die aufgabe bad putzen, Max hat den müll rausgebracht" (group members: Anna, Max) ->
+  {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Küche"}},{"intent":"delete_chore","slots":{"chore":"Bad putzen"}},{"intent":"mark_done","slots":{"chore":"Müll rausbringen","member":"Max"}}],"suggestions":[],"confidence":0.85}
+"bad ist sauber, keller auch" (no chore Keller exists) -> {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Bad putzen"}},{"intent":"mark_done","slots":{"chore":null}}],"suggestions":[],"confidence":0.8}
+"haha endlich 😂 bad ist sauber, wer kocht heute?" -> {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Bad putzen"}}],"suggestions":[],"confidence":0.85}
+"wer kommt heute zum essen?" -> {"kind":"chatter","actions":[],"suggestions":[],"confidence":0.95}
+"haha 😂" -> {"kind":"chatter","actions":[],"suggestions":[],"confidence":0.95}
+"bot, kannst du das mit dem ding machen" -> {"kind":"unclear","actions":[],"suggestions":["hilfe","liste"],"confidence":0.7}
 """
+
+
+@dataclass
+class Action:
+    intent: str  # one of INTENTS
+    slots: dict  # every SLOT_NAMES key, None where the model gave no value
 
 
 @dataclass
 class Interpretation:
     kind: str
-    intent: str | None
-    slots: dict
+    actions: list[Action]
     suggestions: list[str] = field(default_factory=list)
     confidence: float = 0.0
     raw: str = ""
     latency_ms: int = 0
+
+    @property
+    def intent(self) -> str | None:
+        return self.actions[0].intent if self.actions else None
+
+    @property
+    def slots(self) -> dict:
+        return self.actions[0].slots if self.actions else {name: None for name in SLOT_NAMES}
 
 
 def _env_bool(name: str, default: bool = False) -> bool:
@@ -229,7 +270,9 @@ class LlmClient:
             return True
         return any(self.model in (item.get("name"), item.get("model")) for item in models)
 
-    def complete(self, messages: list[dict]) -> str | None:
+    def complete(
+        self, messages: list[dict], schema: dict = RESPONSE_SCHEMA, schema_name: str = "interpretation"
+    ) -> str | None:
         timeout = self.timeout
         if getattr(_local, "allow_cold", False):
             timeout = max(timeout, _env_float("LLM_COLD_TIMEOUT_SECONDS", 120.0))
@@ -242,7 +285,7 @@ class LlmClient:
             "reasoning_effort": "none",
             "response_format": {
                 "type": "json_schema",
-                "json_schema": {"name": "interpretation", "schema": RESPONSE_SCHEMA, "strict": True},
+                "json_schema": {"name": schema_name, "schema": schema, "strict": True},
             },
         }
         import requests  # imported here so the bot (and its tests) load without it when the LLM is off
@@ -309,7 +352,7 @@ def build_messages(
     if dialogue:
         context.append(
             "The sender is in the middle of a dialogue with the bot and this message answers its question. "
-            "It is never chatter. Use intent "
+            "It is never chatter. Return exactly one action, with intent "
             f"\"{dialogue['intent']}\". Already known: {json.dumps(dialogue['known'], ensure_ascii=False)}. "
             f"The bot just asked for: {dialogue['asking']}. Fill every slot the answer mentions; "
             "return kind \"unclear\" if the answer does not fit."
@@ -318,6 +361,21 @@ def build_messages(
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": "\n".join(context) + f"\n\nMessage:\n{text}"},
     ]
+
+
+def _clean_slots(raw_slots: object) -> dict:
+    raw_slots = raw_slots if isinstance(raw_slots, dict) else {}
+    slots: dict = {}
+    for name in SLOT_NAMES:
+        value = raw_slots.get(name)
+        if name in _BOOL_SLOTS:
+            slots[name] = value if isinstance(value, bool) else None
+        elif isinstance(value, (str, int, float)) and not isinstance(value, bool) and str(value).strip():
+            text_value = str(value).strip()
+            slots[name] = None if text_value.lower() in {"null", "none"} and name not in {"schedule", "remind_time"} else text_value
+        else:
+            slots[name] = None
+    return slots
 
 
 def parse_output(raw: str | None) -> Interpretation | None:
@@ -339,22 +397,19 @@ def parse_output(raw: str | None) -> Interpretation | None:
             return None
     if not isinstance(data, dict) or data.get("kind") not in KINDS:
         return None
-    intent = data.get("intent")
-    if intent not in INTENTS:
-        intent = None
-    if data["kind"] == "action" and intent is None:
+    if "actions" in data:
+        raw_actions = data["actions"] if isinstance(data["actions"], list) else []
+    else:  # old shape: one top-level intent + slots
+        raw_actions = [{"intent": data.get("intent"), "slots": data.get("slots")}]
+    actions: list[Action] = []
+    for item in raw_actions:
+        if not isinstance(item, dict) or item.get("intent") not in INTENTS:
+            continue
+        action = Action(intent=item["intent"], slots=_clean_slots(item.get("slots")))
+        if action not in actions:  # exact duplicates (same intent + cleaned slots) count once
+            actions.append(action)
+    if data["kind"] == "action" and not actions:
         return None
-    raw_slots = data.get("slots") if isinstance(data.get("slots"), dict) else {}
-    slots: dict = {}
-    for name in SLOT_NAMES:
-        value = raw_slots.get(name)
-        if name in _BOOL_SLOTS:
-            slots[name] = value if isinstance(value, bool) else None
-        elif isinstance(value, (str, int, float)) and not isinstance(value, bool) and str(value).strip():
-            text_value = str(value).strip()
-            slots[name] = None if text_value.lower() in {"null", "none"} and name not in {"schedule", "remind_time"} else text_value
-        else:
-            slots[name] = None
     suggestions = [str(item).strip() for item in data.get("suggestions") or [] if str(item).strip()]
     try:
         confidence = float(data.get("confidence", 0))
@@ -362,8 +417,7 @@ def parse_output(raw: str | None) -> Interpretation | None:
         confidence = 0.0
     return Interpretation(
         kind=data["kind"],
-        intent=intent,
-        slots=slots,
+        actions=actions,
         suggestions=suggestions[:3],
         confidence=max(0.0, min(1.0, confidence)),
         raw=raw,
@@ -390,6 +444,94 @@ def interpret(
         raw = None
     latency_ms = int((time.monotonic() - started) * 1000)
     result = parse_output(raw)
+    if result is not None:
+        result.latency_ms = latency_ms
+    return result, raw or "", latency_ms
+
+
+SELECTION_KINDS = ("selection", "unclear", "not_an_answer")
+SELECTION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "kind": {"type": "string", "enum": list(SELECTION_KINDS)},
+        "keep": {"type": "array", "items": {"type": "integer"}},
+    },
+    "required": ["kind", "keep"],
+    "additionalProperties": False,
+}
+
+SELECTION_PROMPT = """\
+A chore bot showed the user a numbered list of actions and asked yes or no. The user answered something else.
+Return the numbers the user wants to KEEP, as JSON: {"kind": ..., "keep": [numbers]}.
+
+- "without"/"ohne"/"außer"/"nicht"/"except" X removes X from the list; "only"/"nur" X keeps only X.
+- X may be a number, a range ("1-3", "2 bis 4"), a chore, a person, or a kind of action
+  (deletes/Löschen, new chores/neue Aufgaben, done/erledigt).
+- Never return a number that is not in the list.
+- kind "selection": the answer picks actions; keep lists them (empty if the user wants none).
+- kind "unclear": the answer is about the list but you cannot tell which actions; keep is [].
+- kind "not_an_answer": the message is not about the list at all; keep is [].
+  A new request or command of its own (e.g. "neue aufgabe wäsche waschen jeden sonntag",
+  "küche ist sauber", "liste") is not_an_answer, even if it names a chore from the list.
+"""
+
+
+@dataclass
+class Selection:
+    kind: str
+    keep: list[int]  # deduplicated, sorted
+    raw: str = ""
+    latency_ms: int = 0
+
+
+def parse_selection(raw: str | None) -> Selection | None:
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    try:
+        data = json.loads(cleaned)
+    except (json.JSONDecodeError, TypeError):
+        start, end = cleaned.find("{"), cleaned.rfind("}")
+        if start == -1 or end <= start:
+            return None
+        try:
+            data = json.loads(cleaned[start : end + 1])
+        except json.JSONDecodeError:
+            return None
+    if not isinstance(data, dict) or data.get("kind") not in SELECTION_KINDS:
+        return None
+    keep = data.get("keep")
+    if not isinstance(keep, list) or not all(isinstance(n, int) and not isinstance(n, bool) for n in keep):
+        return None
+    return Selection(kind=data["kind"], keep=sorted(set(keep)), raw=raw)
+
+
+def select_subset(
+    client: object,
+    entries: list[tuple[int, str]],
+    answer: str,
+    language: str,
+) -> tuple[Selection | None, str, int]:
+    """Returns (selection or None, raw output, latency in ms). entries are (number, summary) as shown."""
+    listing = "\n".join(f"{number}. {summary}" for number, summary in entries)
+    messages = [
+        {"role": "system", "content": SELECTION_PROMPT},
+        {
+            "role": "user",
+            "content": f"Chat language setting: {'German' if language == 'de' else 'English'}.\n\n"
+            f"List shown:\n{listing}\n\nAnswer:\n{answer}",
+        },
+    ]
+    started = time.monotonic()
+    try:
+        raw = client.complete(messages, schema=SELECTION_SCHEMA, schema_name="selection")
+    except ModelCold:
+        raise
+    except Exception as exc:
+        logger.warning("LLM client raised: %s", exc)
+        raw = None
+    latency_ms = int((time.monotonic() - started) * 1000)
+    result = parse_selection(raw)
     if result is not None:
         result.latency_ms = latency_ms
     return result, raw or "", latency_ms

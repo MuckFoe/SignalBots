@@ -1,5 +1,56 @@
 # Changelog
 
+## 2026-11-29 – Chore bot: several things in one message
+
+### For the groups
+
+Only the chore bot changed; rental, expense and festival chats get no message.
+
+```chores-de
+📢 Neu beim Haushalts-Bot
+
+📝 Du kannst jetzt mehrere Sachen in eine Nachricht schreiben, z. B. „Bad und Küche sind sauber, und leg Staubsaugen alle 2 Wochen an“.
+
+Der Bot zeigt dir eine nummerierte Liste, was er machen würde, und ändert erst etwas, wenn du antwortest:
+✅ ja – alles machen
+❌ nein – nichts machen
+✂️ oder sag, was wegbleiben soll: „ohne 2“, „nur 1 und 3“, „ohne das mit Max“
+
+Was er nicht versteht oder was es nicht gibt, steht darunter unter „Nicht übernommen“, mit dem Befehl, den du stattdessen schreiben kannst.
+```
+
+```chores-en
+📢 New in the chore bot
+
+📝 You can now put several things in one message, e.g. "bathroom and kitchen are clean, and add vacuuming every 2 weeks".
+
+The bot shows a numbered list of what it would do and changes nothing until you answer:
+✅ yes – do all of it
+❌ no – do nothing
+✂️ or say what to leave out: "without 2", "only 1 and 3", "without the one for Max"
+
+Anything it did not understand or that does not exist is listed below under "Not taken", with the command you can type instead.
+```
+
+### Under the hood
+
+- The model now answers with a list of actions (`actions` in the JSON
+  schema, no upper limit); an old one-action answer is still read (spec 006
+  FR3, FR11).
+- Two or more actions become one stored batch (`pending_llm_actions`, intent
+  `batch`): each entry is checked without writing, unknown chores and missing
+  details go to "Nicht übernommen"; new chores in a batch get reminder 08:00,
+  count in stats, no confirmation (FR11–FR13).
+- `ja` runs the entries in order (shows last) and re-checks each one, failed
+  entries get a `❌ n.` line; `nein` discards (FR16). Any other answer goes to
+  a second, small model call that reads which numbers to keep; one unclear
+  answer asks again, a second drops the list; a new request closes the list
+  and is handled normally (FR14, FR15).
+- A cold model during a subset answer leaves the batch untouched and the
+  answer is replayed when the model is warm.
+- Eval: 110 intent cases (24 with several actions) and 32 subset-answer cases
+  (`evals/selection_cases.jsonl`); numbers in `specs/006-chore-llm-assist/notes.md`.
+
 ## 2026-11-25 – Chore bot: credit a chore to someone else in plain words
 
 ### For the groups

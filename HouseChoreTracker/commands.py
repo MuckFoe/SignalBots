@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 
 from schedule_utils import (
+    DEFAULT_REMINDER_AT_MINUTES,
     format_local_timestamp,
     format_reminder_time_label,
     format_schedule_delay,
@@ -477,6 +478,8 @@ TEXT = {
         "llm_confirm": "🤖 Did I get that right?\n{summary}\nReply yes or no.",
         "llm_discarded": "👍 Okay, discarded. Type help to see all commands.",
         "llm_command_tip": "Tip: next time just type: {command}",
+        "llm_command_tip_many": "Tip: next time just type: {commands}",
+        "llm_batch_failed_line": "❌ {n}. {reason}",
         "llm_warming": "⏳ The AI is starting up (cold start). Your answer follows in about half a minute.",
         "llm_suggestions_header": "🤔 I didn't quite get that. Did you mean:",
         "llm_which_chore": "🤔 Which chore do you mean? For example:",
@@ -494,6 +497,17 @@ TEXT = {
         "llm_summary_set_name": "Save your name as '{name}'",
         "llm_summary_edit": "'{name}': set {field} to {value}",
         "llm_summary_vacation": "Vacation: starts {when}, lasts {duration}",
+        "llm_summary_delete": "Delete '{name}' with its history",
+        "llm_batch_confirm": "🤖 I would do these {count} things:\n{entries}{skipped}\nReply yes or no, or tell me what to leave out.",
+        "llm_batch_skipped_header": "Not taken:",
+        "llm_batch_skip_no_chore": "- {label}: there is no such chore. See all chores: {hint}",
+        "llm_batch_skip_no_member": "- {label}: {reason}",
+        "llm_batch_skip_incomplete": "- {label}: details are missing. Type: {hint}",
+        "llm_batch_confirm_subset": "🤖 Then these {count}:\n{entries}{skipped}\nReply yes or no.",
+        "llm_batch_confirm_again": "🤖 That keeps all {count}:\n{entries}\nReply yes or no, or tell me what to leave out.",
+        "llm_batch_skip_depends": "- {n}. {summary}: needs no. {needs}, which was left out",
+        "llm_batch_retry": "🤔 I did not get which ones you mean. Reply yes or no, or tell me what to leave out (e.g. without 2).",
+        "llm_batch_dropped": "👍 I still did not get it, so I dropped the list. Nothing was changed.",
         "llm_vacation_now": "now",
         "llm_vacation_in": "in {duration}",
     },
@@ -915,6 +929,8 @@ TEXT = {
         "llm_confirm": "🤖 Habe ich das richtig verstanden?\n{summary}\nAntworte ja oder nein.",
         "llm_discarded": "👍 Okay, verworfen. Schreib hilfe für alle Befehle.",
         "llm_command_tip": "Tipp: nächstes Mal einfach: {command}",
+        "llm_command_tip_many": "Tipp: nächstes Mal einfach: {commands}",
+        "llm_batch_failed_line": "❌ {n}. {reason}",
         "llm_warming": "⏳ Die KI startet gerade (Kaltstart). Deine Antwort kommt in etwa einer halben Minute.",
         "llm_suggestions_header": "🤔 Das habe ich nicht ganz verstanden. Meintest du vielleicht:",
         "llm_which_chore": "🤔 Welche Aufgabe meinst du? Zum Beispiel:",
@@ -932,6 +948,17 @@ TEXT = {
         "llm_summary_set_name": "Deinen Namen als '{name}' speichern",
         "llm_summary_edit": "'{name}': {field} auf {value} setzen",
         "llm_summary_vacation": "Urlaub: beginnt {when}, dauert {duration}",
+        "llm_summary_delete": "'{name}' samt Verlauf löschen",
+        "llm_batch_confirm": "🤖 Das würde ich machen ({count}):\n{entries}{skipped}\nAntworte ja oder nein, oder sag mir, was ich weglassen soll.",
+        "llm_batch_skipped_header": "Nicht übernommen:",
+        "llm_batch_skip_no_chore": "- {label}: diese Aufgabe gibt es nicht. Alle Aufgaben: {hint}",
+        "llm_batch_skip_no_member": "- {label}: {reason}",
+        "llm_batch_skip_incomplete": "- {label}: Angaben fehlen. Schreib: {hint}",
+        "llm_batch_confirm_subset": "🤖 Dann diese {count}:\n{entries}{skipped}\nAntworte ja oder nein.",
+        "llm_batch_confirm_again": "🤖 Das bleiben alle {count}:\n{entries}\nAntworte ja oder nein, oder sag mir, was ich weglassen soll.",
+        "llm_batch_skip_depends": "- {n}. {summary}: braucht Nr. {needs}, die weggelassen wurde",
+        "llm_batch_retry": "🤔 Das habe ich nicht verstanden. Antworte ja oder nein, oder sag mir, was ich weglassen soll (z. B. ohne 2).",
+        "llm_batch_dropped": "👍 Das habe ich wieder nicht verstanden, die Liste ist verworfen. Es wurde nichts geändert.",
         "llm_vacation_now": "jetzt",
         "llm_vacation_in": "in {duration}",
     },
@@ -1877,6 +1904,15 @@ def _canonical_chore_name(storage: Storage, scope_id: str, chore_name: str) -> s
     for row in storage.list_chores(scope_id):
         if row["name"].lower() == normalized:
             return row["name"]
+    return None
+
+
+def _canonical_in(names: list[str], raw: str) -> str | None:
+    """_canonical_chore_name against a given list of chore names instead of storage."""
+    normalized = raw.strip().lower()
+    for name in names:
+        if name.lower() == normalized:
+            return name
     return None
 
 
@@ -3050,6 +3086,7 @@ _LLM_COMMANDS = {
     "done": {"en": "done {chore}", "de": "erledigt {chore}"},
     "done_for": {"en": "done {chore} for {member}", "de": "erledigt {chore} für {member}"},
     "undo": {"en": "undo {chore}", "de": "rückgängig {chore}"},
+    "delete": {"en": "delete {chore}", "de": "lösche {chore}"},
     "rename": {"en": "rename {chore} -> {new_name}", "de": "umbenennen {chore} -> {new_name}"},
     "set_name": {"en": "name {name}", "de": "name {name}"},
     "list": {"en": "list", "de": "liste"},
@@ -3174,6 +3211,33 @@ def _llm_add_details(
     return parts
 
 
+def _llm_add_normalize(one_shot: bool, schedule: dict | None, remind: object) -> tuple[bool, dict | None, object]:
+    if schedule is not None and schedule["type"] == "once":
+        one_shot = True
+    if one_shot and schedule is not None and schedule["type"] != "once":
+        schedule = None
+    if schedule is not None and not reminder_time_applies(schedule):
+        remind = None
+    return one_shot, schedule, remind
+
+
+def _llm_add_gap(
+    one_shot: bool, schedule: dict | None, remind: object, count_stats: bool | None, confirm: bool | None
+) -> str | None:
+    """The first interview step the details leave open, or None. Expects _llm_add_normalize'd details."""
+    if schedule is None:
+        return "schedule"
+    if schedule["type"] == "none":
+        return None
+    if remind is _MISSING:
+        return "remind_time"
+    if one_shot and count_stats is None:
+        return "count_stats"
+    if confirm is None:
+        return "confirmation"
+    return None
+
+
 def _llm_advance_chore_setup(
     storage: Storage,
     scope_id: str,
@@ -3188,12 +3252,7 @@ def _llm_advance_chore_setup(
     ask_first: bool,
 ) -> str:
     """Create the chore if every detail is known, otherwise continue the normal interview at the first gap."""
-    if schedule is not None and schedule["type"] == "once":
-        one_shot = True
-    if one_shot and schedule is not None and schedule["type"] != "once":
-        schedule = None
-    if schedule is not None and not reminder_time_applies(schedule):
-        remind = None
+    one_shot, schedule, remind = _llm_add_normalize(one_shot, schedule, remind)
     name = (name or "").strip()
     if not name:
         storage.start_pending_chore_setup(scope_id, sender, one_shot=one_shot)
@@ -3203,18 +3262,15 @@ def _llm_advance_chore_setup(
         return _text(language, "already_exists", name=name)
 
     stored = schedule_to_storage(schedule) if schedule is not None else ""
-    if schedule is None:
-        step, prompt_key = "schedule", "setup_once_schedule" if one_shot else "setup_chore_schedule"
-    elif schedule["type"] == "none":
-        step, prompt_key, confirm = "", "", True
-    elif remind is _MISSING:
-        step, prompt_key = "remind_time", "setup_once_remind_time" if one_shot else "setup_chore_remind_time"
-    elif one_shot and count_stats is None:
-        step, prompt_key = "count_stats", "setup_once_count_stats"
-    elif confirm is None:
-        step, prompt_key = "confirmation", "setup_chore_confirmation"
-    else:
-        step, prompt_key = "", ""
+    step = _llm_add_gap(one_shot, schedule, remind, count_stats, confirm) or ""
+    prompt_key = {
+        "schedule": "setup_once_schedule" if one_shot else "setup_chore_schedule",
+        "remind_time": "setup_once_remind_time" if one_shot else "setup_chore_remind_time",
+        "count_stats": "setup_once_count_stats",
+        "confirmation": "setup_chore_confirmation",
+    }.get(step, "")
+    if schedule is not None and schedule["type"] == "none":
+        confirm = True
 
     if step:
         storage.start_pending_chore_setup(scope_id, sender, one_shot=one_shot)
@@ -3264,10 +3320,24 @@ def _execute_llm_plan(
     group_id: str | None,
     language: str,
 ) -> str | list[str] | dict:
+    reply = _run_llm_plan(storage, plan, sender, scope_id, group_id, language)
+    if plan.get("type") == "command":
+        return _append_reply(reply, _text(language, "llm_command_tip", command=plan["command"]))
+    return reply
+
+
+def _run_llm_plan(
+    storage: Storage,
+    plan: dict,
+    sender: str,
+    scope_id: str,
+    group_id: str | None,
+    language: str,
+) -> str | list[str] | dict:
+    """Run a confirmed plan through the normal code paths, without the command tip."""
     kind = plan.get("type")
     if kind == "command":
-        reply = handle_command(storage, plan["command"], sender, scope_id, group_id, _allow_llm=False)
-        return _append_reply(reply, _text(language, "llm_command_tip", command=plan["command"]))
+        return handle_command(storage, plan["command"], sender, scope_id, group_id, _allow_llm=False)
     if kind == "add":
         schedule = schedule_from_storage(plan["schedule"])
         if schedule is None:
@@ -3373,6 +3443,176 @@ def _llm_edit_value_label(field: str, value: str, language: str) -> str:
     return f"'{value}'"
 
 
+def _llm_fail(label: str, reason: str, code: str, gap: str | None = None, hint: str | None = None) -> dict:
+    # code: machine-readable cause (also the single path's log outcome suffix);
+    # gap: the detail the single path would ask for, None if asking would not help.
+    return {"ok": False, "label": label, "reason": reason, "hint": hint, "gap": gap, "code": code}
+
+
+def _llm_ok(plan: dict, summary: str, names_after: list[str], show: bool = False) -> dict:
+    return {
+        "ok": True,
+        "plan": plan,
+        "summary": summary,
+        "command": plan.get("command", ""),
+        "show": show,
+        "names_after": names_after,
+    }
+
+
+def _llm_plan_action(
+    storage: Storage,
+    action,
+    sender: str,
+    scope_id: str,
+    language: str,
+    chore_names: list[str],
+    batch: bool = False,
+) -> dict:
+    """Check one action against chore_names with the normal parsers. Writes nothing.
+
+    batch=True: a missing reminder time, stats flag or confirmation flag takes its
+    default (reminder 08:00, counts in stats, no confirmation) instead of being a gap.
+    """
+    intent = action.intent
+    slots = action.slots or {}
+    names = list(chore_names)
+
+    if intent == "show":
+        what = slots.get("what")
+        if what not in llm_assist.SHOW_TARGETS:
+            return _llm_fail(str(what or intent), "", "show_invalid")
+        command = _llm_command(language, what)
+        return _llm_ok({"type": "command", "command": command}, command, names, show=True)
+
+    if intent in {"add_chore", "add_once"}:
+        one_shot = intent == "add_once"
+        one_shot, schedule, remind = _llm_add_normalize(
+            one_shot, _llm_schedule(slots.get("schedule"), one_shot), _llm_remind(slots.get("remind_time"))
+        )
+        count_stats = slots.get("count_stats")
+        confirm = slots.get("done_confirmation")
+        name = (slots.get("name") or "").strip()
+        if not name:
+            return _llm_fail(intent, "", "partial", gap="name")
+        if _canonical_in(names, name) is not None:
+            return _llm_fail(name, _text(language, "already_exists", name=name), "already_exists")
+        shown_remind = remind
+        if batch:
+            if remind is _MISSING:
+                remind, shown_remind = None, DEFAULT_REMINDER_AT_MINUTES
+            if count_stats is None:
+                count_stats = True
+            if confirm is None:
+                confirm = False
+        gap = _llm_add_gap(one_shot, schedule, remind, count_stats, confirm)
+        if gap:
+            return _llm_fail(name, "", "partial", gap=gap)
+        if schedule["type"] == "none":
+            confirm = True
+        plan = {
+            "type": "add",
+            "name": name,
+            "schedule": schedule_to_storage(schedule),
+            "remind": remind,
+            "one_shot": one_shot,
+            "count_stats": True if count_stats is None else count_stats,
+            "confirm": bool(confirm),
+        }
+        details = _llm_add_details(
+            language, schedule, shown_remind, one_shot, plan["count_stats"] if one_shot else None, confirm
+        )
+        summary = _text(
+            language,
+            "llm_summary_once" if one_shot else "llm_summary_add",
+            name=name,
+            details=" · ".join(details),
+        )
+        return _llm_ok(plan, summary, [*names, name])
+
+    if intent in {"mark_done", "undo_done", "delete_chore", "rename_chore", "edit_chore"}:
+        raw_chore = (slots.get("chore") or "").strip()
+        chore = _canonical_in(names, raw_chore)
+        if chore is None:
+            return _llm_fail(
+                raw_chore or intent,
+                _text(language, "not_found", name=raw_chore),
+                "no_chore",
+                hint=_llm_command(language, "list"),
+            )
+
+        if intent == "mark_done":
+            member = (slots.get("member") or "").strip()
+            member_sender = storage.sender_by_display_name(scope_id, member) if member else None
+            if member and member_sender is None:
+                return _llm_fail(chore, _text(language, "done_member_not_found", name=member), "no_member")
+            if member_sender is not None and member_sender != sender:
+                member = storage.display_name(scope_id, member_sender)
+                plan = {"type": "command", "command": _llm_command(language, "done_for", chore=chore, member=member)}
+                return _llm_ok(plan, _text(language, "llm_summary_done_for", name=chore, member=member), names)
+            plan = {"type": "command", "command": _llm_command(language, "done", chore=chore)}
+            return _llm_ok(plan, _text(language, "llm_summary_done", name=chore), names)
+        if intent == "undo_done":
+            plan = {"type": "command", "command": _llm_command(language, "undo", chore=chore)}
+            return _llm_ok(plan, _text(language, "llm_summary_undo", name=chore), names)
+        if intent == "delete_chore":
+            plan = {"type": "command", "command": _llm_command(language, "delete", chore=chore)}
+            return _llm_ok(plan, _text(language, "llm_summary_delete", name=chore), [n for n in names if n != chore])
+        if intent == "rename_chore":
+            new_name = (slots.get("new_name") or "").strip()
+            if not new_name:
+                return _llm_fail(chore, "", "partial", gap="new_name")
+            plan = {"type": "command", "command": _llm_command(language, "rename", chore=chore, new_name=new_name)}
+            summary = _text(language, "llm_summary_rename", name=chore, new_name=new_name)
+            return _llm_ok(plan, summary, [new_name if n == chore else n for n in names])
+
+        field = slots.get("field")
+        if field not in llm_assist.EDIT_FIELDS:
+            return _llm_fail(chore, "", "no_field", gap="field")
+        value = _llm_edit_value(field, slots.get("value"))
+        if value is None:
+            return _llm_fail(chore, "", "partial", gap="value")
+        plan = {"type": "edit", "chore": chore, "field": field, "value": value}
+        summary = _text(
+            language,
+            "llm_summary_edit",
+            name=chore,
+            field=_LLM_FIELD_LABELS[_llm_lang(language)][field],
+            value=_llm_edit_value_label(field, value, language),
+        )
+        names_after = [value if n == chore else n for n in names] if field == "name" else names
+        return _llm_ok(plan, summary, names_after)
+
+    if intent == "set_name":
+        name = (slots.get("display_name") or "").strip()
+        if not name or not is_valid_display_name(name):
+            return _llm_fail(name or intent, "", "invalid", gap="display_name")
+        plan = {"type": "command", "command": _llm_command(language, "set_name", name=name)}
+        return _llm_ok(plan, _text(language, "llm_summary_set_name", name=name), names)
+
+    if intent == "vacation":
+        delay = _parse_vacation_when(slots.get("when") or "") if slots.get("when") else None
+        duration = parse_duration(slots.get("duration") or "") if slots.get("duration") else None
+        if delay is None:
+            return _llm_fail(intent, "", "partial", gap="when")
+        if duration is None:
+            return _llm_fail(intent, "", "partial", gap="duration")
+        plan = {
+            "type": "vacation",
+            "delay_seconds": int(delay.total_seconds()),
+            "duration_seconds": int(duration.total_seconds()),
+        }
+        when_label = (
+            _text(language, "llm_vacation_now")
+            if delay.total_seconds() <= 0
+            else _text(language, "llm_vacation_in", duration=format_duration(delay, language))
+        )
+        summary = _text(language, "llm_summary_vacation", when=when_label, duration=format_duration(duration, language))
+        return _llm_ok(plan, summary, names)
+
+    return _llm_fail(str(intent), "", "unknown_intent")
+
+
 def _llm_handle_intent(
     storage: Storage,
     interpretation,
@@ -3381,18 +3621,36 @@ def _llm_handle_intent(
     group_id: str | None,
     language: str,
 ) -> tuple[str | list[str] | dict, str]:
-    """Returns (reply, outcome for the log)."""
+    """The single-action path. Returns (reply, outcome for the log)."""
     intent = interpretation.intent
     slots = interpretation.slots
+    chore_names = [row["name"] for row in storage.list_chores(scope_id)]
+    result = _llm_plan_action(
+        storage, llm_assist.Action(intent, slots), sender, scope_id, language, chore_names
+    )
 
+    if result["ok"]:
+        plan = result["plan"]
+        if result["show"]:
+            reply = handle_command(storage, plan["command"], sender, scope_id, group_id, _allow_llm=False)
+            understood = _text(language, "llm_understood_as", command=plan["command"])
+            return _prefix_reply(understood, reply), f"show:{slots.get('what')}"
+        if intent in {"add_chore", "add_once"}:
+            storage.clear_pending_chore_setup(scope_id, sender)
+            pending_intent = "add_once" if plan["one_shot"] else "add_chore"
+            return _llm_ask_confirm(storage, scope_id, sender, language, pending_intent, plan, result["summary"]), intent
+        if intent == "delete_chore":
+            # Never delete directly: hand over to the edit dialogue's delete step, which asks itself.
+            chore = _canonical_in(chore_names, slots.get("chore") or "")
+            storage.start_pending_chore_edit(scope_id, sender, chore)
+            storage.update_pending_chore_edit(scope_id, sender, "delete")
+            return _text(language, "edit_confirm_delete", name=chore), intent
+        return _llm_ask_confirm(storage, scope_id, sender, language, intent, plan, result["summary"]), intent
+
+    # A gap or an error: today's side effects (interview, edit dialogue, vacation setup).
+    code, gap = result["code"], result["gap"]
     if intent == "show":
-        what = slots.get("what")
-        if what not in llm_assist.SHOW_TARGETS:
-            return _llm_suggestions_reply(language, "", interpretation.suggestions), "show_invalid"
-        command = _llm_command(language, what)
-        reply = handle_command(storage, command, sender, scope_id, group_id, _allow_llm=False)
-        return _prefix_reply(_text(language, "llm_understood_as", command=command), reply), f"show:{what}"
-
+        return _llm_suggestions_reply(language, "", interpretation.suggestions), "show_invalid"
     if intent in {"add_chore", "add_once"}:
         one_shot = intent == "add_once"
         reply = _llm_advance_chore_setup(
@@ -3409,92 +3667,323 @@ def _llm_handle_intent(
             ask_first=True,
         )
         return reply, intent
-
-    if intent in {"mark_done", "undo_done", "delete_chore", "rename_chore", "edit_chore"}:
-        chore = _canonical_chore_name(storage, scope_id, slots.get("chore") or "")
+    if code == "no_chore":
         command_key = "undo" if intent == "undo_done" else "done"
-        if chore is None:
-            return _llm_which_chore(storage, scope_id, language, command_key), f"{intent}:no_chore"
-
-        if intent == "mark_done":
-            member = (slots.get("member") or "").strip()
-            member_sender = storage.sender_by_display_name(scope_id, member) if member else None
-            if member and member_sender is None:
-                return _text(language, "done_member_not_found", name=member), f"{intent}:no_member"
-            if member_sender is not None and member_sender != sender:
-                member = storage.display_name(scope_id, member_sender)
-                plan = {"type": "command", "command": _llm_command(language, "done_for", chore=chore, member=member)}
-                summary = _text(language, "llm_summary_done_for", name=chore, member=member)
-                return _llm_ask_confirm(storage, scope_id, sender, language, intent, plan, summary), intent
-            plan = {"type": "command", "command": _llm_command(language, "done", chore=chore)}
-            return _llm_ask_confirm(storage, scope_id, sender, language, intent, plan, _text(language, "llm_summary_done", name=chore)), intent
-        if intent == "undo_done":
-            plan = {"type": "command", "command": _llm_command(language, "undo", chore=chore)}
-            return _llm_ask_confirm(storage, scope_id, sender, language, intent, plan, _text(language, "llm_summary_undo", name=chore)), intent
-        if intent == "delete_chore":
-            # Never delete directly: hand over to the edit dialogue's delete step, which asks itself.
-            storage.start_pending_chore_edit(scope_id, sender, chore)
-            storage.update_pending_chore_edit(scope_id, sender, "delete")
-            return _text(language, "edit_confirm_delete", name=chore), intent
-        if intent == "rename_chore":
-            new_name = (slots.get("new_name") or "").strip()
-            if not new_name:
-                storage.start_pending_chore_edit(scope_id, sender, chore)
-                storage.update_pending_chore_edit(scope_id, sender, "name")
-                return _text(language, "edit_new_name", name=chore), f"{intent}:partial"
-            plan = {"type": "command", "command": _llm_command(language, "rename", chore=chore, new_name=new_name)}
-            summary = _text(language, "llm_summary_rename", name=chore, new_name=new_name)
-            return _llm_ask_confirm(storage, scope_id, sender, language, intent, plan, summary), intent
-
-        field = slots.get("field")
-        if field not in llm_assist.EDIT_FIELDS:
-            storage.start_pending_chore_edit(scope_id, sender, chore)
+        return _llm_which_chore(storage, scope_id, language, command_key), f"{intent}:no_chore"
+    if code == "no_member":
+        return result["reason"], f"{intent}:no_member"
+    if gap in {"new_name", "field", "value"}:
+        chore = _canonical_in(chore_names, slots.get("chore") or "")
+        storage.start_pending_chore_edit(scope_id, sender, chore)
+        if gap == "field":
             return _text(language, "edit_options", name=chore), f"{intent}:no_field"
-        value = _llm_edit_value(field, slots.get("value"))
-        if value is None:
-            storage.start_pending_chore_edit(scope_id, sender, chore)
-            storage.update_pending_chore_edit(scope_id, sender, field)
-            return _text(language, _LLM_EDIT_PROMPTS[field], name=chore), f"{intent}:partial"
-        plan = {"type": "edit", "chore": chore, "field": field, "value": value}
-        summary = _text(
-            language,
-            "llm_summary_edit",
-            name=chore,
-            field=_LLM_FIELD_LABELS[_llm_lang(language)][field],
-            value=_llm_edit_value_label(field, value, language),
-        )
-        return _llm_ask_confirm(storage, scope_id, sender, language, intent, plan, summary), intent
-
+        field = "name" if gap == "new_name" else slots.get("field")
+        storage.update_pending_chore_edit(scope_id, sender, field)
+        return _text(language, _LLM_EDIT_PROMPTS[field], name=chore), f"{intent}:partial"
     if intent == "set_name":
-        name = (slots.get("display_name") or "").strip()
-        if not name or not is_valid_display_name(name):
-            return _llm_suggestions_reply(language, "", [_llm_command(language, "set_name", name="…")]), f"{intent}:invalid"
-        plan = {"type": "command", "command": _llm_command(language, "set_name", name=name)}
-        return _llm_ask_confirm(storage, scope_id, sender, language, intent, plan, _text(language, "llm_summary_set_name", name=name)), intent
-
+        return _llm_suggestions_reply(language, "", [_llm_command(language, "set_name", name="…")]), f"{intent}:invalid"
     if intent == "vacation":
-        delay = _parse_vacation_when(slots.get("when") or "") if slots.get("when") else None
-        duration = parse_duration(slots.get("duration") or "") if slots.get("duration") else None
-        if delay is not None and duration is not None:
-            plan = {
-                "type": "vacation",
-                "delay_seconds": int(delay.total_seconds()),
-                "duration_seconds": int(duration.total_seconds()),
-            }
-            when_label = (
-                _text(language, "llm_vacation_now")
-                if delay.total_seconds() <= 0
-                else _text(language, "llm_vacation_in", duration=format_duration(delay, language))
-            )
-            summary = _text(language, "llm_summary_vacation", when=when_label, duration=format_duration(duration, language))
-            return _llm_ask_confirm(storage, scope_id, sender, language, intent, plan, summary), intent
         storage.start_pending_vacation_setup(scope_id, sender)
-        if delay is not None:
+        if gap == "duration":
+            delay = _parse_vacation_when(slots.get("when") or "")
             storage.update_pending_vacation_setup(scope_id, sender, "duration", int(delay.total_seconds() // 86400))
             return _text(language, "vacation_setup_duration"), f"{intent}:partial"
         return _text(language, "vacation_setup_when"), f"{intent}:partial"
 
     return _llm_suggestions_reply(language, "", interpretation.suggestions), "unknown_intent"
+
+
+# Commands to type instead, for an action of a batch that misses details (FR13).
+_LLM_BATCH_HINTS = {
+    "add_chore": {"en": "add {name} <schedule>", "de": "aufgabe {name} <Zeitplan>"},
+    "add_once": {"en": "once {name} <today|tomorrow|weekday>", "de": "einmal {name} <heute|morgen|Wochentag>"},
+    "rename_chore": {"en": "rename {chore} -> <new name>", "de": "umbenennen {chore} -> <neuer Name>"},
+    "edit_chore": {"en": "edit {chore}", "de": "bearbeite {chore}"},
+    "vacation": {"en": "vacation", "de": "urlaub"},
+    "set_name": {"en": "name <your name>", "de": "name <dein Name>"},
+}
+
+
+def _llm_batch_hint(language: str, action) -> str:
+    template = _LLM_BATCH_HINTS.get(action.intent)
+    if template is None:
+        return _llm_command(language, "help")
+    slots = action.slots or {}
+    placeholder = "<Name>" if _llm_lang(language) == "de" else "<name>"
+    return template[_llm_lang(language)].format(
+        name=(slots.get("name") or "").strip() or placeholder,
+        chore=(slots.get("chore") or "").strip() or placeholder,
+    )
+
+
+def _llm_batch_build(
+    storage: Storage,
+    actions: list,
+    sender: str,
+    scope_id: str,
+    language: str,
+    numbers: list[int] | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """Check actions in order against a working chore list (FR12). Writes nothing.
+
+    Returns (items, skipped). Items are numbered from 1, or by `numbers` (one per action) when given.
+    """
+    names = [row["name"] for row in storage.list_chores(scope_id)]
+    items: list[dict] = []
+    skipped: list[dict] = []
+    for index, action in enumerate(actions):
+        result = _llm_plan_action(storage, action, sender, scope_id, language, names, batch=True)
+        if not result["ok"]:
+            hint = result["hint"]
+            if result["code"] not in {"no_chore", "no_member", "already_exists"}:
+                hint = _llm_batch_hint(language, action)
+            skipped.append({"label": result["label"], "reason": result["reason"], "hint": hint, "code": result["code"]})
+            continue
+        names = result["names_after"]
+        items.append(
+            {
+                "n": numbers[index] if numbers is not None else len(items) + 1,
+                "intent": action.intent,
+                "slots": action.slots,
+                "plan": result["plan"],
+                "summary": result["summary"],
+                "command": result["command"],
+                "show": result["show"],
+            }
+        )
+    return items, skipped
+
+
+def _llm_batch_skipped_block(language: str, skipped: list[dict]) -> str:
+    lines = [_text(language, "llm_batch_skipped_header")]
+    for skip in skipped:
+        code = skip.get("code")
+        reason = (skip.get("reason") or "").removeprefix("⚠️").strip()
+        if code == "depends":
+            lines.append(_text(language, "llm_batch_skip_depends", n=skip["n"], summary=skip["label"], needs=skip["needs"]))
+        elif code == "no_chore":
+            lines.append(_text(language, "llm_batch_skip_no_chore", label=skip["label"], hint=skip["hint"]))
+        elif code in {"no_member", "already_exists"}:
+            lines.append(_text(language, "llm_batch_skip_no_member", label=skip["label"], reason=reason))
+        else:
+            lines.append(_text(language, "llm_batch_skip_incomplete", label=skip["label"], hint=skip["hint"]))
+    return "\n".join(lines)
+
+
+def _llm_batch_list_reply(language: str, items: list[dict], skipped: list[dict]) -> str:
+    entries = "\n".join(f"{item['n']}. {item['summary']}" for item in items)
+    block = f"\n\n{_llm_batch_skipped_block(language, skipped)}\n" if skipped else "\n"
+    return _text(language, "llm_batch_confirm", count=len(items), entries=entries, skipped=block)
+
+
+def _llm_run_shows(
+    storage: Storage, commands: list[str], sender: str, scope_id: str, group_id: str | None, language: str
+) -> str | list[str] | dict:
+    """Run show commands at once, each under its "Understood as" header (FR13, as in FR6)."""
+    texts: list[str] = []
+    rich: list[str] | dict | None = None
+    for command in commands:
+        reply = handle_command(storage, command, sender, scope_id, group_id, _allow_llm=False)
+        understood = _text(language, "llm_understood_as", command=command)
+        if isinstance(reply, str):
+            texts.append(mobile_blocks(understood, reply))
+        elif rich is None:
+            rich = _prefix_reply(mobile_blocks(*texts, understood), reply)
+            texts = []
+        else:  # a second chart-bearing reply: its text only
+            text = reply.get("reply", "") if isinstance(reply, dict) else "\n".join(map(str, reply))
+            texts.append(mobile_blocks(understood, text))
+    if rich is None:
+        return mobile_blocks(*texts)
+    return _append_reply(rich, mobile_blocks(*texts)) if texts else rich
+
+
+def _llm_batch_start(
+    storage: Storage,
+    interpretation,
+    sender: str,
+    scope_id: str,
+    group_id: str | None,
+    language: str,
+) -> tuple[str | list[str] | dict, str]:
+    """Two or more actions: one numbered list and one question (FR11–FR13). Returns (reply, outcome)."""
+    actions = interpretation.actions
+    items, skipped = _llm_batch_build(storage, actions, sender, scope_id, language)
+    if items and not skipped and all(item["show"] for item in items):
+        commands = [item["command"] for item in items]
+        whats = "+".join(str(action.slots.get("what")) for action in actions)
+        return _llm_run_shows(storage, commands, sender, scope_id, group_id, language), f"show:{whats}"
+    outcome = f"batch:{len(items)}/{len(skipped)}"
+    if not items:
+        return _llm_batch_skipped_block(language, skipped), outcome
+    plan = {"type": "batch", "retries": 0, "items": items, "skipped": skipped}
+    storage.start_pending_llm_action(scope_id, sender, "batch", json.dumps(plan))
+    return _llm_batch_list_reply(language, items, skipped), outcome
+
+
+def _llm_item_action(item: dict):
+    return llm_assist.Action(intent=item["intent"], slots=item.get("slots") or {})
+
+
+def _llm_batch_entries(items: list[dict]) -> str:
+    return "\n".join(f"{item['n']}. {item['summary']}" for item in items)
+
+
+def _llm_batch_recheck(
+    storage: Storage, shown: list[dict], keep: list[int], sender: str, scope_id: str, language: str
+) -> tuple[list[dict], list[dict]]:
+    """Rebuild the kept entries with their numbers (FR14). Returns (items, newly skipped).
+
+    A kept entry that now fails and passes again once a left-out entry is put back
+    is reported as depending on that entry (skip_depends).
+    """
+    kept = [item for item in shown if item["n"] in keep]
+    left_out = [item for item in shown if item["n"] not in keep]
+    items, skipped = _llm_batch_build(
+        storage, [_llm_item_action(item) for item in kept], sender, scope_id, language, [item["n"] for item in kept]
+    )
+    passed = {item["n"] for item in items}
+    failed = [item for item in kept if item["n"] not in passed]
+    new_skipped: list[dict] = []
+    for item, skip in zip(failed, skipped):
+        needs = None
+        before = [other for other in kept if other["n"] < item["n"]]
+        for candidate in reversed([other for other in left_out if other["n"] < item["n"]]):
+            trial = sorted([*before, candidate], key=lambda other: other["n"]) + [item]
+            trial_items, _ = _llm_batch_build(
+                storage,
+                [_llm_item_action(other) for other in trial],
+                sender,
+                scope_id,
+                language,
+                [other["n"] for other in trial],
+            )
+            if any(entry["n"] == item["n"] for entry in trial_items):
+                needs = candidate["n"]
+                break
+        if needs is None:
+            new_skipped.append(skip)
+        else:
+            new_skipped.append({"code": "depends", "n": item["n"], "label": item["summary"], "needs": needs,
+                                "reason": "", "hint": None})
+    return items, new_skipped
+
+
+def _llm_batch_answer(
+    storage: Storage,
+    pending_plan: dict,
+    text: str,
+    sender: str,
+    scope_id: str,
+    group_id: str | None,
+    language: str,
+) -> str | list[str] | dict | None:
+    """An answer to a batch list that is neither yes nor no (FR14, FR15). None: not an answer.
+
+    The row stays untouched until the model has answered: ModelCold propagates for the replay.
+    """
+    shown = pending_plan["items"]
+    numbers = [item["n"] for item in shown]
+    client = llm_assist.client_for(scope_id)
+    selection = None
+    if client is not None:
+        selection, raw, latency_ms = llm_assist.select_subset(
+            client, [(item["n"], item["summary"]) for item in shown], text, language
+        )
+    keep = selection.keep if selection is not None else []
+    if selection is None:
+        outcome = "failed"
+    elif selection.kind != "selection" or any(n not in numbers for n in keep):
+        outcome = selection.kind if selection.kind != "selection" else "unclear"
+    elif not keep:
+        outcome = "none"
+    elif keep == sorted(numbers):
+        outcome = "all"
+    else:
+        outcome = "subset"
+    if client is not None:
+        _llm_log(storage, scope_id, sender, text, raw, f"select:{outcome}", latency_ms, "batch_select")
+
+    def rewrite(plan: dict) -> None:
+        storage.start_pending_llm_action(scope_id, sender, "batch", json.dumps(plan))
+
+    if outcome == "not_an_answer":
+        storage.clear_pending_llm_action(scope_id, sender)
+        return None
+    if outcome in {"failed", "unclear"}:
+        if pending_plan.get("retries", 0) == 0:
+            rewrite({**pending_plan, "retries": 1})
+            return _text(language, "llm_batch_retry")
+        storage.clear_pending_llm_action(scope_id, sender)
+        return _text(language, "llm_batch_dropped")
+    if outcome == "none":
+        storage.clear_pending_llm_action(scope_id, sender)
+        return _text(language, "llm_discarded")
+    if outcome == "all":
+        rewrite(pending_plan)
+        return _text(language, "llm_batch_confirm_again", count=len(shown), entries=_llm_batch_entries(shown))
+    items, new_skipped = _llm_batch_recheck(storage, shown, keep, sender, scope_id, language)
+    if not items:
+        storage.clear_pending_llm_action(scope_id, sender)
+        return _llm_batch_skipped_block(language, new_skipped)
+    rewrite({**pending_plan, "items": items, "skipped": [*pending_plan.get("skipped", []), *new_skipped]})
+    block = f"\n\n{_llm_batch_skipped_block(language, new_skipped)}\n" if new_skipped else "\n"
+    return _text(language, "llm_batch_confirm_subset", count=len(items), entries=_llm_batch_entries(items), skipped=block)
+
+
+def _llm_number_reply(n: int, reply: str | list[str] | dict) -> str | list[str] | dict:
+    """"n. <reply>" for a str, list or chart dict."""
+    if isinstance(reply, dict):
+        return {**reply, "reply": f"{n}. {reply.get('reply', '')}"}
+    if isinstance(reply, list):
+        return [f"{n}. {reply[0]}", *reply[1:]] if reply else [f"{n}."]
+    return f"{n}. {reply}"
+
+
+def _llm_batch_run(
+    storage: Storage,
+    items: list[dict],
+    sender: str,
+    scope_id: str,
+    group_id: str | None,
+    language: str,
+) -> str | list[str] | dict:
+    """Run confirmed entries in list order, show last; each re-checked against the live chores (FR16)."""
+    ordered = sorted(items, key=lambda item: (bool(item.get("show")), item["n"]))
+    texts: list[str] = []
+    rich: list[str] | dict | None = None
+    commands: list[str] = []
+    for item in ordered:
+        names = [row["name"] for row in storage.list_chores(scope_id)]
+        check = _llm_plan_action(
+            storage,
+            llm_assist.Action(intent=item["intent"], slots=item.get("slots") or {}),
+            sender,
+            scope_id,
+            language,
+            names,
+            batch=True,
+        )
+        if not check["ok"]:
+            reason = (check["reason"] or check["label"]).removeprefix("⚠️").strip()
+            texts.append(_text(language, "llm_batch_failed_line", n=item["n"], reason=reason))
+            continue
+        reply = _llm_number_reply(item["n"], _run_llm_plan(storage, check["plan"], sender, scope_id, group_id, language))
+        if check["command"]:
+            commands.append(check["command"])
+        if isinstance(reply, str):
+            texts.append(reply)
+        elif rich is None:  # the app takes one str, a list of str, or one dict: keep the first chart reply
+            rich = _prefix_reply(mobile_blocks(*texts), reply) if texts else reply
+            texts = []
+        else:  # a second chart-bearing reply: its text only
+            texts.append(reply.get("reply", "") if isinstance(reply, dict) else "\n".join(map(str, reply)))
+    if commands:
+        tip = " · ".join(commands[:3]) + (" …" if len(commands) > 3 else "")
+        texts.append(_text(language, "llm_command_tip_many", commands=tip))
+    if rich is None:
+        return mobile_blocks(*texts)
+    return _append_reply(rich, mobile_blocks(*texts)) if texts else rich
 
 
 def _llm_fallback(
@@ -3526,7 +4015,10 @@ def _llm_fallback(
     if interpretation.kind == "unclear":
         _llm_log(storage, scope_id, sender, text, raw, "unclear", latency_ms)
         return _llm_suggestions_reply(language, text, interpretation.suggestions)
-    reply, outcome = _llm_handle_intent(storage, interpretation, sender, scope_id, group_id, language)
+    if len(interpretation.actions) > 1:
+        reply, outcome = _llm_batch_start(storage, interpretation, sender, scope_id, group_id, language)
+    else:
+        reply, outcome = _llm_handle_intent(storage, interpretation, sender, scope_id, group_id, language)
     _llm_log(storage, scope_id, sender, text, raw, outcome, latency_ms)
     return reply
 
@@ -3682,14 +4174,26 @@ def handle_command(
     # An LLM yes/no check only takes the next message from the same sender; anything else drops it.
     pending_llm_action = storage.get_pending_llm_action(scope_id, sender)
     if pending_llm_action is not None:
-        storage.clear_pending_llm_action(scope_id, sender)
+        pending_llm_plan = json.loads(pending_llm_action["plan_json"])
         llm_answer = _confirmation_answer(command_text)
-        if llm_answer is False:
-            return _text(language, "llm_discarded")
-        if llm_answer:
-            return _execute_llm_plan(
-                storage, json.loads(pending_llm_action["plan_json"]), sender, scope_id, group_id, language
-            )
+        if pending_llm_plan.get("type") == "batch":
+            # A batch row is read before it is cleared (plan §6).
+            if llm_answer is False:
+                storage.clear_pending_llm_action(scope_id, sender)
+                return _text(language, "llm_discarded")
+            if llm_answer:
+                storage.clear_pending_llm_action(scope_id, sender)
+                return _llm_batch_run(storage, pending_llm_plan["items"], sender, scope_id, group_id, language)
+            # Any other answer: the model reads it as a choice; None means not about the list.
+            batch_reply = _llm_batch_answer(storage, pending_llm_plan, command_text, sender, scope_id, group_id, language)
+            if batch_reply is not None:
+                return batch_reply
+        else:
+            storage.clear_pending_llm_action(scope_id, sender)
+            if llm_answer is False:
+                return _text(language, "llm_discarded")
+            if llm_answer:
+                return _execute_llm_plan(storage, pending_llm_plan, sender, scope_id, group_id, language)
 
     language_request = _language_from_command(command_text)
     if language_request == "":
