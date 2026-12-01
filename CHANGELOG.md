@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-01 – Ollama updater: release lookup retries and logs the reason
+
+### For the groups
+
+Nothing changes in the chats; no chat gets a message.
+
+### Under the hood
+
+- `macmini/ollama-update.sh` had logged "could not read latest release" on most
+  nights since 2026-11-12, almost always without a reason. The cause at 04:30 is
+  not known (one night was a DNS error; by day the lookup works).
+- It now reads `tag_name` with `jq` instead of a whitespace-exact `sed`, tries
+  up to 5 times 20 s apart, checks the tag's form, and logs HTTP status, size,
+  error and the start of the reply for each failed try.
+- First run by hand: v0.40.16 → v0.40.19, structured output OK.
+
 ## 2026-12-01 – Chore bot: new AI model, slower free-text replies
 
 ### For the groups

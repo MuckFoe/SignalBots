@@ -11,9 +11,25 @@ TEAM=3MU9H2V9Y9   # Ollama's Apple developer team id
 log() { echo "$(date '+%F %T') $*"; }
 
 current_tag=$(basename "$(readlink "$ROOT/current")")
-latest_tag=$(curl -fsS -m 30 https://api.github.com/repos/ollama/ollama/releases/latest \
-  | sed -n 's/^  "tag_name": "\(.*\)",$/\1/p')
-if [ -z "$latest_tag" ]; then log "could not read latest release"; exit 1; fi
+RELEASES=${OLLAMA_RELEASES_URL:-https://api.github.com/repos/ollama/ollama/releases/latest}
+RETRY_WAIT=${OLLAMA_RETRY_WAIT:-20}
+read_latest_tag() {  # sets latest_tag; logs what came back when it cannot
+  local body err code try
+  body=$(mktemp) && err=$(mktemp) || return 1
+  for try in 1 2 3 4 5; do
+    code=$(curl -sSL -m 30 -o "$body" -w '%{http_code}' "$RELEASES" 2>"$err")
+    if [ "$code" = 200 ]; then
+      latest_tag=$(/usr/bin/jq -r '.tag_name // empty' "$body" 2>>"$err")
+      if [[ "$latest_tag" =~ ^v[0-9]+(\.[0-9]+)+$ ]]; then rm -f "$body" "$err"; return 0; fi
+    fi
+    log "release lookup $try/5 failed: HTTP ${code:-none}, $(($(wc -c <"$body"))) bytes, curl/jq: $(tr '\n' ' ' <"$err" | cut -c1-200), body: $(tr '\n' ' ' <"$body" | cut -c1-200)"
+    : >"$body"; : >"$err"
+    [ "$try" -lt 5 ] && sleep "$RETRY_WAIT"
+  done
+  rm -f "$body" "$err"; return 1
+}
+latest_tag=""
+if ! read_latest_tag; then log "could not read latest release"; exit 1; fi
 if [ "$latest_tag" = "$current_tag" ]; then log "up to date ($current_tag)"; exit 0; fi
 log "updating $current_tag -> $latest_tag"
 

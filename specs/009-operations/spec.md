@@ -50,7 +50,8 @@ Mac mini on the same LAN runs the model that specs 006 and 008 use.
   Ollama's llama.cpp engine, ~16.5 GB). `qwen3.6:35b` stays on disk as the
   fallback. A daily launchd
   job installs the newest signed release and rolls back unless the new version
-  answers a structured-output request. The model unloads after 5 min idle
+  answers a structured-output request; the release lookup retries up to 5 times
+  and logs why each try failed. The model unloads after 5 min idle
   (`OLLAMA_KEEP_ALIVE=5m`, spec 006 FR9). Context must be at least 16384
   tokens for page reading.
 - **FR8** — Rental page reads run at night (`POLL_TIMES=02:00` UTC) so that
