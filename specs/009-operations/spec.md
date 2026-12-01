@@ -45,7 +45,10 @@ Mac mini on the same LAN runs the model that specs 006 and 008 use.
   every 15 minutes and logs a line only when the link state changes
   (OK ↔ BROKEN).
 - **FR7** — LLM host: official Ollama build (not Homebrew, which lacks
-  structured output on MLX) with `qwen3.6:35b` on the Mac mini. A daily launchd
+  structured output on MLX) on the Mac mini with
+  `huihui_ai/qwen3.8-abliterated:27b-q4_K_M` (since 2026-12-01; GGUF on
+  Ollama's llama.cpp engine, ~16.5 GB). `qwen3.6:35b` stays on disk as the
+  fallback. A daily launchd
   job installs the newest signed release and rolls back unless the new version
   answers a structured-output request. The model unloads after 5 min idle
   (`OLLAMA_KEEP_ALIVE=5m`, spec 006 FR9). Context must be at least 16384

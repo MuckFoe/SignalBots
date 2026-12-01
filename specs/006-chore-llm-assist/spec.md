@@ -10,7 +10,7 @@ message (FR11–FR16) specified and built 2026-11-29; design notes:
 ## Summary
 
 A message that no parser understands goes to a local model on the Mac mini
-(Ollama, `qwen3.6:35b`, spec 009). The model only translates the message into
+(Ollama, Qwen3.8-27B abliterated, spec 009). The model only translates the message into
 an intent and slots. The bot checks every slot with its own parsers, and it
 asks before changing anything. Group chatter gets no reply. One message can
 hold several actions: the bot lists them all and asks once, and the answer is

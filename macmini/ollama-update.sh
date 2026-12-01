@@ -6,7 +6,7 @@
 set -u
 ROOT=/Users/moritz/ollama
 API=http://localhost:11434
-MODEL=qwen3.6:35b
+MODEL=huihui_ai/qwen3.8-abliterated:27b-q4_K_M
 TEAM=3MU9H2V9Y9   # Ollama's Apple developer team id
 log() { echo "$(date '+%F %T') $*"; }
 

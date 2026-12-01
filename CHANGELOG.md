@@ -1,5 +1,53 @@
 # Changelog
 
+## 2026-12-01 – Chore bot: new AI model, slower free-text replies
+
+### For the groups
+
+Only the chore bot's free-text replies changed noticeably. The rental bot uses
+the same model, but its checks run at night; rental, expense and festival chats
+get no message.
+
+```chores-de
+📢 Neu beim Haushalts-Bot
+
+🧠 Der Bot nutzt jetzt ein anderes KI-Modell, um normale Sätze zu verstehen.
+
+⏳ Das merkst du: Antworten auf freie Nachrichten (z. B. „Bad ist sauber“) dauern jetzt etwa 5 Sekunden statt einer. Mehrere Sachen in einer Nachricht dauern länger, bei sehr vielen bis etwa 20 Sekunden.
+
+✂️ Bei Listen mit Nummern prüf bitte kurz, ob der Bot „ohne 2“ oder „nur 1 und 3“ richtig verstanden hat. Das klappt etwas seltener als vorher.
+
+⚡ Befehle, die der Bot direkt versteht (z. B. „liste“ oder „erledigt Bad“), werden wie immer sofort beantwortet.
+```
+
+```chores-en
+📢 New in the chore bot
+
+🧠 The bot now uses a different AI model to understand normal sentences.
+
+⏳ What you will notice: replies to free-text messages (e.g. "bathroom is clean") now take about 5 seconds instead of one. Several things in one message take longer, up to about 20 seconds for very many.
+
+✂️ With numbered lists, please check that the bot understood "without 2" or "only 1 and 3" correctly. That works a little less often than before.
+
+⚡ Commands the bot understands directly (e.g. "list" or "done bathroom") are answered right away as always.
+```
+
+### Under the hood
+
+- Mac mini: `qwen3.6:35b` (MoE, MLX) replaced by
+  `huihui_ai/qwen3.8-abliterated:27b-q4_K_M` (dense, GGUF, Ollama's llama.cpp
+  engine, 16.5 GB of model on the GPU; `qwen3.6:35b` stays on disk as the
+  fallback). Spec 009 FR7.
+- `LLM_MODEL` switched on the bots VM; `LLM_TIMEOUT_SECONDS` 20 → 25 (the
+  router waits 30). `macmini/ollama-update.sh` smoke-tests the new model.
+- Intent eval, one run (110 cases): single intent 99 % (target 100 %), single
+  slots 98 %, multi 95 %, chatter answered 0 %, p50 4.9 s, p95 8.1 s; the
+  8-action message took 16.8 s. Subset answers (32 cases) 91 %, below the 95 %
+  target, 0 added numbers. Layout eval 4/4.
+- Slower because the model is dense and llama.cpp re-processed the whole
+  prompt on the requests checked in the log (hybrid attention). A cold request
+  takes ~16 s.
+
 ## 2026-11-29 – Chore bot: several things in one message
 
 ### For the groups
