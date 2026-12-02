@@ -10,7 +10,7 @@ message (FR11–FR16) specified and built 2026-11-29; design notes:
 ## Summary
 
 A message that no parser understands goes to a local model on the Mac mini
-(Ollama, Qwen3.8-27B abliterated, spec 009). The model only translates the message into
+(Ollama, Qwen3.8-35B-A3B distill abliterated, spec 009). The model only translates the message into
 an intent and slots. The bot checks every slot with its own parsers, and it
 asks before changing anything. Group chatter gets no reply. One message can
 hold several actions: the bot lists them all and asks once, and the answer is
@@ -27,7 +27,9 @@ yes, no, or which ones to leave out.
   (action / unclear / chatter), a list of `actions` (each an `intent` with
   optional `slots`, in the order of the message), `suggestions` and
   `confidence`. An answer in the old single shape (`intent` + `slots`) is still
-  read, as one action. The context sent is the chat language, the chat type, the
+  read, as one action. Asking a person in the chat to do a task is chatter
+  unless the message asks the bot to remind, add, change, complete or show
+  something. The context sent is the chat language, the chat type, the
   names of existing chores and the display names of the chat's members.
 - **FR4** — Intents: add_chore, add_once, mark_done, undo_done, edit_chore,
   delete_chore, rename_chore, set_name, vacation, show (list, list extended,

@@ -102,7 +102,10 @@ kind:
 - "unclear": the message is clearly meant for the bot, but you cannot tell what it wants.
 - "chatter": anything else (people talking, jokes, thanks, emojis, questions to other people, asking another
   person to do something). When in doubt between
-  chatter and anything else, choose chatter. A bare statement like "I cleaned the bathroom" counts as action
+  chatter and anything else, choose chatter. Asking a person to do a task
+  (a name or "@Name", "could you ...?", "kannst du ...?") is chatter even when it names a chore and a day: the
+  bot cannot do tasks, it only keeps the list. It is an action only when it asks to be reminded or to add, change,
+  complete or show something in the list. A bare statement like "I cleaned the bathroom" counts as action
   mark_done only if a chore with that meaning exists.
 
 slots: only the slots the message gives a value for; leave out everything else. Never invent values.
@@ -142,7 +145,8 @@ Slot formats (use exactly these, the bot parses them literally):
 - done_confirmation: true if someone else must confirm the chore was done, false if not, null if not said.
 - count_stats: true/false whether a one-time task counts in the statistics, null if not said.
 - field (edit_chore): one of "name", "schedule", "remind_time", "confirmation", "repeat"
-  ("repeat" = how often to remind again when overdue). value: the new value in the format of that field
+  ("repeat" = how often to remind again when overdue; how often or on which day a chore is due is always
+  "schedule"). value: the new value in the format of that field
   ("yes"/"no" for confirmation, a recurring schedule for repeat).
 - when (vacation): "now" or a duration until it starts like "3 days", "2 weeks".
 - duration (vacation): like "5 days", "2 weeks".
@@ -178,6 +182,8 @@ Examples (existing chores: Bad putzen, Müll rausbringen, Küche):
 "bad ist sauber, keller auch" (no chore Keller exists) -> {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Bad putzen"}},{"intent":"mark_done","slots":{"chore":null}}],"suggestions":[],"confidence":0.8}
 "haha endlich 😂 bad ist sauber, wer kocht heute?" -> {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Bad putzen"}}],"suggestions":[],"confidence":0.85}
 "wer kommt heute zum essen?" -> {"kind":"chatter","actions":[],"suggestions":[],"confidence":0.95}
+"Max, könntest du heute die Küche machen?" -> {"kind":"chatter","actions":[],"suggestions":[],"confidence":0.9}
+"can you remind us on friday to do the kitchen?" -> {"kind":"action","actions":[{"intent":"add_once","slots":{"name":"Do the kitchen","schedule":"friday"}}],"suggestions":[],"confidence":0.85}
 "haha 😂" -> {"kind":"chatter","actions":[],"suggestions":[],"confidence":0.95}
 "bot, kannst du das mit dem ding machen" -> {"kind":"unclear","actions":[],"suggestions":["hilfe","liste"],"confidence":0.7}
 """

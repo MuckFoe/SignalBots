@@ -46,9 +46,10 @@ Mac mini on the same LAN runs the model that specs 006 and 008 use.
   (OK ↔ BROKEN).
 - **FR7** — LLM host: official Ollama build (not Homebrew, which lacks
   structured output on MLX) on the Mac mini with
-  `huihui_ai/qwen3.8-abliterated:27b-q4_K_M` (since 2026-12-01; GGUF on
-  Ollama's llama.cpp engine, ~16.5 GB). `qwen3.6:35b` stays on disk as the
-  fallback. A daily launchd
+  `qwen3.8-35b-a3b-distill-abliterated:apex` (since 2026-12-02: IsValorum's Qwen3.8-35B-A3B
+  distill, mixture of experts, GGUF on Ollama's llama.cpp engine, 14.7 GB).
+  `huihui_ai/qwen3.8-abliterated:27b-q4_K_M` and `qwen3.6:35b` stay on disk as
+  fallbacks. A daily launchd
   job installs the newest signed release and rolls back unless the new version
   answers a structured-output request; the release lookup retries up to 5 times
   and logs why each try failed. The model unloads after 5 min idle

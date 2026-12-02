@@ -1,5 +1,49 @@
 # Changelog
 
+## 2026-12-02 – Chore bot: faster again, and it leaves messages to others alone
+
+### For the groups
+
+Only the chore bot changed; rental, expense and festival chats get no message.
+
+```chores-de
+📢 Neu beim Haushalts-Bot
+
+⚡ Wieder schneller: Antworten auf freie Nachrichten (z. B. „Bad ist sauber“) kommen jetzt nach etwa 1–2 Sekunden statt nach 5.
+
+🙊 Nachrichten an andere Leute in der Gruppe, z. B. „@Max kannst du heute das Bad putzen?“, lässt der Bot jetzt eher in Ruhe. Wenn er dich daran erinnern soll, schreib es ihm direkt: „erinner uns morgen ans Bad“.
+
+✂️ „ohne 2“ oder „nur 1 und 3“ bei Listen versteht er wieder zuverlässig.
+```
+
+```chores-en
+📢 New in the chore bot
+
+⚡ Faster again: replies to free-text messages (e.g. "bathroom is clean") now come after about 1–2 seconds instead of 5.
+
+🙊 The bot is now less likely to react to messages meant for other people in the group, like "@Max can you clean the bathroom today?". If you want a reminder, ask the bot directly: "remind us tomorrow about the bathroom".
+
+✂️ "without 2" or "only 1 and 3" on lists is understood reliably again.
+```
+
+### Under the hood
+
+- Mac mini: `huihui_ai/qwen3.8-abliterated:27b-q4_K_M` (dense) replaced by
+  IsValorum's Qwen3.8-35B-A3B Distill, APEX-I MiniPlus V2.1 abliterated GGUF
+  (mixture of experts, ~3B active, 14.7 GB), served as
+  `qwen3.8-35b-a3b-distill-abliterated:apex`. SHA-256 checked against
+  Hugging Face. The 27B and `qwen3.6:35b` stay on disk as fallbacks.
+- `llm_assist.SYSTEM_PROMPT`: asking a person to do a task is chatter unless it
+  asks the bot to remind, add, change, complete or show; how often a chore is
+  due is always field `schedule`; two examples (a chatter request to a person,
+  a reminder request to the bot).
+- Intent eval, two runs each (110 + 32 cases): single intent 100 %, slots 99 %,
+  multi 100 %, chatter answered 0 %, subset 100 %, p50 1.6 s (27B: 99/98/95/0,
+  subset 91 %, p50 4.9 s). Without the prompt change this model answered 6 %
+  of chatter. 17 held-out messages: 16 right ("@Anna vergiss bitte morgen
+  nicht den müll" still read as a one-time task). Layout eval 4/4 in the last
+  two runs (one earlier run had one bad reply); hints ≤ 4.5 s.
+
 ## 2026-12-01 – Ollama updater: release lookup retries and logs the reason
 
 ### For the groups

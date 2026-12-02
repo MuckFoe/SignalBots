@@ -6,7 +6,7 @@
 set -u
 ROOT=/Users/moritz/ollama
 API=http://localhost:11434
-MODEL=huihui_ai/qwen3.8-abliterated:27b-q4_K_M
+MODEL=qwen3.8-35b-a3b-distill-abliterated:apex
 TEAM=3MU9H2V9Y9   # Ollama's Apple developer team id
 log() { echo "$(date '+%F %T') $*"; }
 

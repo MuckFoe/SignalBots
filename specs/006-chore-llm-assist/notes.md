@@ -1,5 +1,35 @@
 # 006 — notes
 
+## 2026-12-02 – Model switch to a Qwen3.8 MoE: chatter and schedule wording
+
+Model `qwen3.8-35b-a3b-distill-abliterated:apex` (IsValorum's Qwen3.8-35B-A3B
+distill, abliterated, 14.7 GB GGUF). Two runs of `evals/run_intent_eval.py`
+each.
+
+| Prompt | Single intent | Single slots | Multi | Chatter answered | Subset | p50 |
+|---|---|---|---|---|---|---|
+| before | 99 % | 98 % | 100 % | 6 % | 100 % | 1.6 s |
+| after | 100 % | 99 % | 100 % | 0 % | 100 % | 1.6 s |
+
+For comparison, `huihui_ai/qwen3.8-abliterated:27b-q4_K_M` (old prompt, one
+run): 99 / 98 / 95 / 0 %, subset 91 %, p50 4.9 s; huihui's Qwen3.6-35B-A3B
+abliterated Q4_K (old prompt, two runs): 98 / 98 / 100 / 6 %, subset 94 %,
+p50 1.4 s.
+
+### Learnings
+
+- Before: "kannst du morgen den müll mitnehmen? @Anna" became add_once in
+  every run, and "vacuum only every 2 weeks from now on" edited `repeat`
+  instead of `schedule`. The prompt now says a task asked of a person is
+  chatter unless the bot is asked to remind/add/change/complete/show, and that
+  how often a chore is due is always `schedule`; the examples use other words
+  than the eval cases.
+- 17 held-out messages outside the eval (8 asked of a person, 9 for the bot):
+  15 right before, 16 after. "@Anna vergiss bitte morgen nicht den müll" is
+  still add_once.
+- New miss after the change, both runs: "erinner mich übermorgen früh die
+  heizung abzulesen" gave schedule "übermorgen" instead of "2 days".
+
 ## 2026-11-29 – Several actions in one message (FR11–FR16): live eval
 
 Model `qwen3.6:35b` on the Mac mini, 110 intent cases (19 with no action,
