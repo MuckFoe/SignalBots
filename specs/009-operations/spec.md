@@ -28,7 +28,10 @@ Mac mini on the same LAN runs the model that specs 006 and 008 use.
   databases. It makes sure the remote `.env` has the required keys (it
   generates `WHATSAPP_API_KEY` if missing) and backs up every bot database
   (chores.db, rentals.db, router.db, and expenses.db while expense-bot runs)
-  with a timestamp. Then it removes the old containers and builds and starts
+  with a timestamp. After each fresh backup it keeps that database's 10 newest
+  timestamped backups and deletes the older ones; hand-named backups
+  (`<db>.bak-<name>` not starting with a digit) are never deleted. (Pruning added
+  2026-12-28.) Then it removes the old containers and builds and starts
   the stack. If a backup fails, nothing is stopped. `python deploy_stack.py files`
   lists locally what would be uploaded. (Built 2026-11-24. Before that it
   uploaded a hand-kept file list and backed up only chores.db.)
@@ -69,7 +72,8 @@ Mac mini on the same LAN runs the model that specs 006 and 008 use.
   keeps its rows.
 - **FR4** — `python deploy_stack.py verify` reports `/health` ok for every bot.
   A new module added to a bot ships without touching `deploy_stack.py`. After a
-  deploy, the VM has a fresh timestamped backup of each database.
+  deploy, the VM has a fresh timestamped backup of each database, at most 10
+  timestamped backups per database, and every hand-named backup it had before.
 - **FR5** — The dry run lists every group with the block it would get, and a
   group whose bot has no block in the newest entry gets nothing.
 - **FR6** — Unlinking the device produces one BROKEN line within 15 minutes and

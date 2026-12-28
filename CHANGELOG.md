@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-28 – Deploy prunes old database backups (operator only)
+
+No chat gets a message: nothing a user of a bot can notice changed.
+
+Under the hood:
+- `deploy_stack.py` now keeps the 10 newest timestamped backups of each database after taking a
+  fresh one, and deletes the rest (spec 009 FR4). Hand-named backups such as
+  `chores.db.bak-once-clean-20260820111742` are kept. A failed backup still stops the deploy
+  before anything is pruned. Tested on the VM against throwaway volumes.
+- Removed the leftover `HouseRentalTracker/docker-compose.yml` and `HouseChoreTracker/rental/`
+  from `/home/signalbot/bots` on the VM (deploys upload but never delete).
+
 ## 2026-12-28 – Rental bot cleanup (operator only)
 
 No chat gets a message: nothing a user of a bot can notice changed.

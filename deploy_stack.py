@@ -98,13 +98,28 @@ def _print_tail(label: str, out: str, err: str, code: int) -> None:
     print("exit", code, flush=True)
 
 
+# Timestamped backups kept per database; older ones are deleted after a fresh backup succeeds.
+# Hand-named backups (e.g. chores.db.bak-once-clean-…) do not start with a digit and are never pruned.
+KEEP_BACKUPS = 10
+
+
+def _prune(path: str) -> str:
+    """Delete all but the newest KEEP_BACKUPS timestamped backups of one database file."""
+    return (
+        f"ls -1 {path}.bak-[0-9]* 2>/dev/null | sort -r | tail -n +{KEEP_BACKUPS + 1} > /tmp/prune; "
+        f"sed s/^/pruned:/ /tmp/prune; xargs -r rm -f < /tmp/prune"
+    )
+
+
 def backup_command(stamp: str) -> str:
-    """One throwaway container mounts every bot volume and copies each database under one timestamp.
+    """One throwaway container mounts every bot volume, copies each database under one timestamp,
+    then prunes that database's old timestamped backups. A failed copy exits before any pruning.
 
     No "$" in here: the command passes through two shells (su, then sh in the container)."""
     mounts = " ".join(f"-v {volume}:/b{index}" for index, (volume, _) in enumerate(DATABASES))
     copies = "; ".join(
         f"if [ -f /b{index}/{db} ]; then cp -a /b{index}/{db} /b{index}/{db}.bak-{stamp} && echo backed up {db} || exit 1; "
+        f"{_prune(f'/b{index}/{db}')}; "
         f"else echo no {db}; fi"
         for index, (_, db) in enumerate(DATABASES)
     )
