@@ -49,6 +49,12 @@ and the id can change from one message to the next.
   claimed automatically, so they need no `ich bin`.
 - **FR9** — Bots refuse a display name that another member of the same group
   already has (chore bot: spec 005, FR2).
+- **FR10** — A rental group's move also carries its listing files
+  (`listing_fact`, spec 012): they are re-keyed to the new scope with the
+  listings, and the author of a group note follows the member merge (FR8).
+- **FR11** — A rental group's move also carries its trips (spec 013): the trips,
+  which listings are in them and the per-trip check state are re-keyed to the
+  new scope. Open which-trip and delete questions are dropped.
 
 ## Acceptance criteria
 
@@ -72,6 +78,10 @@ and the id can change from one message to the next.
   under the phone number after their next message.
 - **FR9** — `name Anna` when another member already uses Anna returns "already
   taken".
+- **FR10** — After a move, "what do you know about house 3?" in the new group
+  shows the same facts and group notes as in the old one.
+- **FR11** — After a move, "trips" in the new group lists the same trips with
+  the same houses, and a pending "delete trip?" question is gone.
 
 ## Open questions
 

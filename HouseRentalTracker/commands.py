@@ -9,6 +9,13 @@ import requests
 from bot_registry import load_bot_registry, runtime_bot_id
 from drive_time import format_drive_time
 from poller import Poller
+import free_text
+import trip_free_text
+import listing_questions
+import trip_handlers
+import trip_parse
+import trip_render
+import trip_store
 from scrape_types import ScrapeResult
 from scrapers import ScraperRegistry
 from storage import Storage
@@ -493,6 +500,39 @@ def _format_optional_int(value: int | None, language: str) -> str:
     return str(value)
 
 
+def _format_listing_block(row, idx: int, origin_name: str, language: str) -> str:
+    """One listing in the overview; `idx` is its number in the full list."""
+    check_in = parse_date(row["check_in"])
+    check_out = parse_date(row["check_out"])
+    nights = nights_between(check_in, check_out) if check_in and check_out else 0
+    return _text(
+        language,
+        "overview_line",
+        idx=idx,
+        label=row["label"],
+        host=hostname(row["url"]),
+        check_in=row["check_in"],
+        check_out=row["check_out"],
+        nights=nights,
+        guests=row["guests"],
+        availability=format_availability(
+            None if row["available"] is None else bool(row["available"]),
+            language,
+        ),
+        night_price=format_money(row["price_per_night"], row["currency"], language),
+        total_price=format_money(row["total_price"], row["currency"], language),
+        cleaning_fee=format_money(row["cleaning_fee"], row["currency"], language),
+        location=row["location_name"] or row["title"] or ("n/a" if language == "en" else "k.A."),
+        origin=origin_name,
+        drive=format_drive_time(row["drive_minutes"], row["drive_km"], language),
+        bedrooms=_format_optional_int(row["bedrooms"], language),
+        bathrooms=str(row["bathrooms"]) if row["bathrooms"] is not None else ("n/a" if language == "en" else "k.A."),
+        rating=_format_rating(row["rating"], row["review_count"], language),
+        checked=row["last_checked_at"] or ("never" if language == "en" else "nie"),
+        changed=row["last_changed_at"] or ("never" if language == "en" else "nie"),
+    )
+
+
 def _format_overview(storage: Storage, scope_id: str, language: str) -> str:
     rows = storage.list_listings(scope_id)
     if not rows:
@@ -500,43 +540,42 @@ def _format_overview(storage: Storage, scope_id: str, language: str) -> str:
     origin_name, _, _ = storage.get_drive_origin(scope_id)
     blocks = [_text(language, "overview_header")]
     for idx, row in enumerate(rows, start=1):
-        check_in = parse_date(row["check_in"])
-        check_out = parse_date(row["check_out"])
-        nights = nights_between(check_in, check_out) if check_in and check_out else 0
-        blocks.append(
-            _text(
-                language,
-                "overview_line",
-                idx=idx,
-                label=row["label"],
-                host=hostname(row["url"]),
-                check_in=row["check_in"],
-                check_out=row["check_out"],
-                nights=nights,
-                guests=row["guests"],
-                availability=format_availability(
-                    None if row["available"] is None else bool(row["available"]),
-                    language,
-                ),
-                night_price=format_money(row["price_per_night"], row["currency"], language),
-                total_price=format_money(row["total_price"], row["currency"], language),
-                cleaning_fee=format_money(row["cleaning_fee"], row["currency"], language),
-                location=row["location_name"] or row["title"] or ("n/a" if language == "en" else "k.A."),
-                origin=origin_name,
-                drive=format_drive_time(row["drive_minutes"], row["drive_km"], language),
-                bedrooms=_format_optional_int(row["bedrooms"], language),
-                bathrooms=str(row["bathrooms"]) if row["bathrooms"] is not None else ("n/a" if language == "en" else "k.A."),
-                rating=_format_rating(row["rating"], row["review_count"], language),
-                checked=row["last_checked_at"] or ("never" if language == "en" else "nie"),
-                changed=row["last_changed_at"] or ("never" if language == "en" else "nie"),
-            )
-        )
+        blocks.append(_format_listing_block(row, idx, origin_name, language))
     return mobile_blocks(*blocks)
 
 
-def format_change_message(storage: Storage, scope_id: str, label: str, result: ScrapeResult) -> str:
+_TRIP_ALERT_TEXT = {
+    "en": {
+        "line": "🧳 Trip '{name}': {dates} · {guests} guests",
+        "over": "🧳 Trip '{name}' is over. I no longer check its dates; it stays in your trip list.",
+        "months": ["January", "February", "March", "April", "May", "June", "July",
+                   "August", "September", "October", "November", "December"],
+    },
+    "de": {
+        "line": "🧳 Trip '{name}': {dates} · {guests} Gäste",
+        "over": "🧳 Der Trip '{name}' ist vorbei. Ich prüfe seine Daten nicht mehr; er bleibt in deiner Trip-Liste.",
+        "months": ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli",
+                   "August", "September", "Oktober", "November", "Dezember"],
+    },
+}
+
+
+def _trip_alert_dates(start: date, end: date, language: str) -> str:
+    month = _TRIP_ALERT_TEXT.get(language, _TRIP_ALERT_TEXT["en"])["months"]
+    dot = "." if language == "de" else ""
+    if (start.year, start.month) == (end.year, end.month):
+        return f"{start.day}{dot}–{end.day}{dot} {month[end.month - 1]} {end.year}"
+    return f"{start.day}{dot} {month[start.month - 1]} – {end.day}{dot} {month[end.month - 1]} {end.year}"
+
+
+def format_trip_over_message(storage: Storage, scope_id: str, trip) -> str:
     language = storage.get_language(scope_id)
-    return _text(
+    return _TRIP_ALERT_TEXT.get(language, _TRIP_ALERT_TEXT["en"])["over"].format(name=trip.name)
+
+
+def format_change_message(storage: Storage, scope_id: str, label: str, result: ScrapeResult, target=None) -> str:
+    language = storage.get_language(scope_id)
+    text = _text(
         language,
         "poll_change",
         label=label,
@@ -544,6 +583,17 @@ def format_change_message(storage: Storage, scope_id: str, label: str, result: S
         night_price=format_money(result.price_per_night, result.currency, language),
         total_price=format_money(result.total_price, result.currency, language),
     )
+    trip_id = getattr(target, "trip_id", None)
+    if trip_id is None:
+        return text
+    with storage._connect() as conn:
+        trip = trip_store._get(conn, scope_id, trip_id)
+    if trip is None:
+        return text
+    t = _TRIP_ALERT_TEXT.get(language, _TRIP_ALERT_TEXT["en"])
+    line = t["line"].format(name=trip.name, dates=_trip_alert_dates(target.start, target.end, language),
+                            guests=target.guests)
+    return f"{line}\n{text}"
 
 
 def _listing_confirm_text(
@@ -592,6 +642,8 @@ def _extract_add_payload(command_text: str, command_lowered: str) -> str | None:
     for prefix in ("add ", "hinzufügen ", "hinzufuegen ", "neu ", "track "):
         if command_lowered.startswith(prefix):
             return command_text[len(prefix) :].strip()
+    if trip_handlers.looks_like_trip_add(command_text):
+        return command_text.strip()
     return None
 
 
@@ -603,6 +655,10 @@ def _try_start_quick_add(
     language: str,
     payload: str,
 ) -> str:
+    trip_names, payload = trip_handlers.split_trip_names(payload)
+    trip_reply = trip_handlers.resolve_add_trips(storage, scope_id, sender, trip_names, language)
+    if trip_reply is not None:
+        return trip_reply
     parts = payload.split()
     if not parts or not _looks_like_url(parts[0]):
         return _text(language, "invalid_url")
@@ -825,11 +881,75 @@ def _handle_pending_add(
             drive_km,
             added_by=sender,
         ):
+            trip_handlers.discard_add_trips(storage, scope_id, sender)
             return _text(language, "already_exists", label=pending["label"])
-        return _text(language, "added", label=pending["label"])
+        added = _text(language, "added", label=pending["label"])
+        new_row = storage._find_listing(scope_id, pending["label"])
+        if new_row is not None:
+            poller.record_page_facts(scope_id, new_row["id"], result)
+            added += trip_handlers.finish_add(storage, scope_id, sender, new_row["id"], language)
+        return added
 
     storage.clear_pending_listing_add(scope_id, sender)
     return _text(language, "cancelled")
+
+
+def _is_note_removal(text: str) -> bool:
+    """"remove the fireplace note for house 3" is a note request, not "remove <label>" (spec 012 FR5)."""
+    intent = free_text._explicit(text)
+    return intent is not None and intent.kind == "remove_note"
+
+
+_TRIP_HELP = {
+    "en": (
+        "\n\n🧳 Trips:\n"
+        "- trip new <name> [14.-21.2.] [4 guests] [from <address>]\n"
+        "- trips · list <trip>\n"
+        "- trip add <n> <trip> · trip remove <n> <trip>\n"
+        "- trip <name> rename|dates|guests|start <value>\n"
+        "- trip delete <name>"
+    ),
+    "de": (
+        "\n\n🧳 Trips:\n"
+        "- trip neu <Name> [14.-21.2.] [4 Gäste] [ab <Adresse>]\n"
+        "- trips · liste <Trip>\n"
+        "- trip zuordnen <n> <Trip> · trip entfernen <n> <Trip>\n"
+        "- trip <Name> umbenennen|datum|gäste|start <Wert>\n"
+        "- trip löschen <Name>"
+    ),
+}
+
+
+def _chat_has_trips(storage: Storage, scope_id: str) -> bool:
+    with storage._connect() as conn:
+        trip_store.ensure_schema(conn)
+        return trip_store.has_trips(conn, scope_id)
+
+
+def _help_with_trips(storage: Storage, scope_id: str, language: str) -> str:
+    """The help text; a chat with trips also sees the trip commands (FR12: others unchanged)."""
+    text = _text(language, "help")
+    if _chat_has_trips(storage, scope_id):
+        text += _TRIP_HELP.get(language, _TRIP_HELP["en"])
+    return text
+
+
+def _dispatch_trip_command(storage: Storage, scope_id: str, sender: str, text: str, language: str) -> str | None:
+    """Spec 013: a short trip command -> its handler; None when the text is not one."""
+    with storage._connect() as conn:
+        trip_store.ensure_schema(conn)
+        names = [s.trip.name for s in trip_store.list_trips(conn, scope_id)]
+    refs: list[str] = []
+    for idx, row in enumerate(storage.list_listings(scope_id), start=1):
+        refs.extend((str(idx), row["label"]))
+    intent = trip_parse.parse_trip_command(text, names, refs, date.today())
+    if intent is None:
+        return None
+    if isinstance(intent, trip_parse.TripList):
+        with storage._connect() as conn:
+            trip = next((s.trip for s in trip_store.list_trips(conn, scope_id) if s.trip.name == intent.trip), None)
+        return trip_render.render_list(storage, scope_id, language, trip)
+    return trip_handlers.handle_trip_intent(storage, scope_id, sender, intent, language)
 
 
 def handle_command(
@@ -907,11 +1027,16 @@ def handle_command(
         return _text(_help_language(storage, scope_id, text, language), "admin_help")
 
     if command_lowered in {"help", "hilfe", "?"}:
-        return _text(_help_language(storage, scope_id, text, language), "help")
+        help_language = _help_language(storage, scope_id, text, language)
+        return _help_with_trips(storage, scope_id, help_language)
 
     if _is_cancel(command_text):
         storage.clear_pending_listing_add(scope_id, sender)
         return _text(language, "cancelled")
+
+    delete_reply = trip_handlers.handle_pending_trip_delete(storage, scope_id, command_text, language)
+    if delete_reply is not None:
+        return delete_reply
 
     pending_reply = _handle_pending_add(storage, registry, poller, command_text, sender, scope_id, language)
     if pending_reply is not None:
@@ -924,7 +1049,7 @@ def handle_command(
             sender,
             language,
             "overview",
-            _format_overview(storage, scope_id, language),
+            trip_render.render_list(storage, scope_id, language),  # old overview when the chat has no trips
         )
 
     if command_lowered in {"stats", "statistik", "my stats", "meine statistik"}:
@@ -952,7 +1077,9 @@ def handle_command(
             return _with_usage_tip(storage, scope_id, sender, language, "add", _text(language, "add_url"))
         return _try_start_quick_add(storage, registry, sender, scope_id, language, add_payload)
 
-    if command_lowered.startswith("remove ") or command_lowered.startswith("entfernen "):
+    if (command_lowered.startswith("remove ") or command_lowered.startswith("entfernen ")) and not _is_note_removal(
+        command_text
+    ):
         label = command_text.split(" ", 1)[1].strip()
         if not label:
             return _text(language, "usage_remove")
@@ -1022,12 +1149,32 @@ def handle_command(
     if command_lowered in {"poll", "check", "prüfen", "jetzt prüfen"} or (admin_seen and command_lowered in {"poll", "prüfen"}):
         outcomes = poller.poll_all(scope_id)
         change_messages = []
-        for row, did_change, result in outcomes:
+        for outcome in outcomes:
+            row, did_change, result = outcome
             if did_change:
-                change_messages.append(format_change_message(storage, scope_id, row["label"], result))
+                change_messages.append(format_change_message(
+                    storage, scope_id, row["label"], result, getattr(outcome, "target", None)))
         if change_messages:
             return change_messages
         return _with_usage_tip(storage, scope_id, sender, language, "poll", _text(language, "poll_no_changes"))
+
+    trip_reply = _dispatch_trip_command(storage, scope_id, sender, command_text, language)
+    if trip_reply is not None:
+        return trip_reply
+
+    # --- spec 013: trip intents from free text (one shared classifier call) ----
+    intent = free_text.classify(command_text, language, trip_free_text.build_context(storage, scope_id))
+    if intent.kind in trip_free_text.TRIP_KINDS:
+        trip_reply = trip_free_text.route(storage, scope_id, sender, intent, language)
+        if trip_reply:
+            return trip_reply
+        intent = free_text.CHATTER  # not for the trip feature: no second LLM call
+    # --- spec 012: notes, show-file and questions about tracked listings -------
+    free_reply = listing_questions.handle_free_text(
+        storage, scope_id, sender, command_text, language, date.today(), intent)
+    if free_reply is not None:
+        return free_reply
+    # --- end spec 012 ---------------------------------------------------------
 
     if is_group:
         return ""  # unknown text in a group is chatter: stay quiet (spec 007 FR13)

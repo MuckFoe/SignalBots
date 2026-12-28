@@ -60,6 +60,22 @@ availability changes.
 - **FR13** — In a group, a message the bot does not understand, or one with no
   text (a photo, a sticker), gets no reply. In a direct chat it gets
   "I don't know that command" plus the help. (Built 2026-11-24.)
+- **FR14** — Each check also refreshes the listing's *from the page* facts in
+  its listing file (spec 012, FR2). Drive time and distance questions are
+  answered from the trip's start address, else the chat's `drive from` start
+  point (spec 012, FR18–FR20). Free text about a tracked listing (a question,
+  a note, "what do you know about house 3?") is answered; other text is still
+  silent in a group (FR13).
+- **FR15** — A listing in trips with dates (spec 013) is checked once per
+  trip, for the trip's dates and guest count (guests as in the listing when the
+  trip has none); a listing in no trip, only in undated trips, or only in
+  finished trips is checked for its own dates once, as before. Each target
+  keeps its own last state, so a trip target alerts on its own changes. A
+  chat without trips is checked exactly as before.
+- **FR16** — An alert for a trip target starts with a line naming the trip, its
+  dates and guest count. The first check after a trip's end date sends one
+  notice that the trip is over, and no more checks for its dates. A trip is
+  over the day after its end date (server time).
 
 ## Acceptance criteria
 
@@ -85,6 +101,14 @@ availability changes.
 - **FR11** — `overview chart` in a group with prices returns an image.
 - **FR12** — Deleting `chores.db` has no effect on the rental bot.
 - **FR13** — "bis später" in a rental group gets no reply. "?" gets the help.
+- **FR14** — After a check that read 4 bedrooms where the file said 3, the file
+  holds 4 *from the page*; `drive from` still sets the fallback start point.
+- **FR15** — House 3 is in "Skiing" (14.-21.2., 6 guests) and "Summer"
+  (1.-15.8.): one check per trip, each with its own dates and guests. House 4
+  is in no trip: one check for its own dates.
+- **FR16** — An availability alert for house 3 in "Skiing" begins "Trip
+  'Skiing': 14-21 February 2027 · 6 guests". The day after 21.2. the chat gets
+  one "Trip 'Skiing' is over" message and house 3 is checked for its own dates.
 
 ## Open questions
 

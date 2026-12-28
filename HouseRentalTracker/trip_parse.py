@@ -1,0 +1,203 @@
+"""Deterministic short commands for trips (spec 013, FR1-FR8, FR13, FR20).
+
+`parse_trip_command` returns an intent, a `Clarify` when a trip or listing
+reference does not resolve, or None when the text is not a trip command.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date
+
+from utils import DATE_RANGE_PATTERN, parse_date_range
+
+
+@dataclass
+class TripCreate:
+    name: str
+    start: date | None = None
+    end: date | None = None
+    guests: int | None = None
+    address: str | None = None
+
+
+@dataclass
+class TripUpdate:
+    trip: str
+    name: str | None = None
+    start: date | None = None
+    end: date | None = None
+    guests: int | None = None
+    address: str | None = None
+
+
+@dataclass
+class TripDelete:
+    trip: str
+
+
+@dataclass
+class TripsList:
+    pass
+
+
+@dataclass
+class TripList:
+    trip: str
+
+
+@dataclass
+class TripAssign:
+    listing: str
+    trips: list[str] = field(default_factory=list)
+
+
+@dataclass
+class TripUnassign:
+    listing: str
+    trip: str
+
+
+@dataclass
+class TripAnswer:
+    trips: list[str] | None = None  # None: "no trip"
+
+
+@dataclass
+class Clarify:
+    reason: str
+    candidates: list[str] = field(default_factory=list)
+
+
+_CREATE_RE = re.compile(r"(?:trip\s+(?:new|neu)|(?:new\s+trip)|(?:neuer\s+trip)|(?:neue\s+reise))\b\s*(.*)", re.I | re.S)
+_RANGE_RE = re.compile(DATE_RANGE_PATTERN, re.I)
+_GUESTS_RE = re.compile(r"\b(\d+)\s*(?:guests?|g[aä]ste|personen|persons?|people|pers\.?)(?=\s|$)", re.I)
+_ADDRESS_RE = re.compile(r"\b(?:start(?:adresse)?|ab|from|address|adresse)\b\s*:?\s*(.+)$", re.I | re.S)
+_ADDRESS_FOR_RE = re.compile(
+    r"(?:start\s+address\s+for|startadresse\s+f[uü]r|startadresse|start\s+address)\s+(.+?)\s*:\s*(.+)", re.I | re.S
+)
+_DELETE_RE = re.compile(r"trip\s+(?:delete|l[öo]e?schen)\s+(.+)", re.I | re.S)
+_ADD_RE = re.compile(r"trip\s+(?:add|hinzuf[üu]gen|zuordnen)\s+(\S+)\s+(.+)", re.I | re.S)
+_REMOVE_RE = re.compile(r"trip\s+(?:remove|entfernen)\s+(\S+)\s+(.+)", re.I | re.S)
+_LIST_RE = re.compile(r"(?:list|liste)\s+(.+)", re.I | re.S)
+_UPDATE_RE = re.compile(r"trip\s+(.+?)\s+(rename|umbenennen|dates?|datum|guests?|g[aä]ste|start)\s+(.+)", re.I | re.S)
+
+
+def _resolve(name: str, trip_names: list[str]) -> str | Clarify:
+    key = name.strip().casefold()
+    hits = [n for n in trip_names if n.casefold() == key]
+    if len(hits) == 1:
+        return hits[0]
+    return Clarify("ambiguous" if hits else "unknown", hits or list(trip_names))
+
+
+def _parse_create(rest: str, today: date | None):
+    rest = rest.strip()
+    start = end = guests = address = None
+    m = _ADDRESS_RE.search(rest)
+    if m:
+        address = m.group(1).strip() or None
+        rest = rest[: m.start()]
+    m = _RANGE_RE.search(rest)
+    if m:
+        parsed = parse_date_range(m.group(0), today)
+        if parsed is None:
+            return Clarify("dates")
+        start, end = parsed
+        rest = rest[: m.start()] + " " + rest[m.end():]
+    m = _GUESTS_RE.search(rest)
+    if m:
+        guests = int(m.group(1))
+        rest = rest[: m.start()] + " " + rest[m.end():]
+    name = " ".join(rest.split())
+    if not name:
+        return Clarify("name")
+    return TripCreate(name=name, start=start, end=end, guests=guests, address=address)
+
+
+def _update(trip: str, verb: str, value: str, today: date | None):
+    verb = verb.casefold()
+    value = value.strip()
+    if verb in ("rename", "umbenennen"):
+        return TripUpdate(trip=trip, name=value)
+    if verb == "start":
+        return TripUpdate(trip=trip, address=value)
+    if verb.startswith("date") or verb == "datum":
+        parsed = parse_date_range(value, today)
+        if parsed is None:
+            return Clarify("dates")
+        return TripUpdate(trip=trip, start=parsed[0], end=parsed[1])
+    if re.fullmatch(r"\d+", value):
+        return TripUpdate(trip=trip, guests=int(value))
+    return Clarify("guests")
+
+
+def parse_trip_command(text, trip_names, listing_refs, today=None):
+    text = " ".join((text or "").split())
+    if not text:
+        return None
+    lowered = text.casefold()
+    refs = {str(r) for r in listing_refs}
+
+    if lowered in ("trips", "reisen"):
+        return TripsList()
+
+    m = _CREATE_RE.fullmatch(text)
+    if m:
+        return _parse_create(m.group(1), today)
+
+    m = _ADDRESS_FOR_RE.fullmatch(text)
+    if m:
+        trip = _resolve(m.group(1), trip_names)
+        if isinstance(trip, Clarify):
+            return trip
+        return TripUpdate(trip=trip, address=m.group(2).strip())
+
+    m = _DELETE_RE.fullmatch(text)
+    if m:
+        trip = _resolve(m.group(1), trip_names)
+        return trip if isinstance(trip, Clarify) else TripDelete(trip=trip)
+
+    for rx, kind in ((_ADD_RE, "add"), (_REMOVE_RE, "remove")):
+        m = rx.fullmatch(text)
+        if not m:
+            continue
+        ref = m.group(1)
+        if ref not in refs:
+            return Clarify("listing", sorted(refs))
+        resolved = []
+        for part in m.group(2).split(","):
+            if not part.strip():
+                continue
+            trip = _resolve(part, trip_names)
+            if isinstance(trip, Clarify):
+                return trip
+            if trip not in resolved:
+                resolved.append(trip)
+        if not resolved:
+            return Clarify("unknown", list(trip_names))
+        if kind == "add":
+            return TripAssign(listing=ref, trips=resolved)
+        if len(resolved) != 1:
+            return Clarify("ambiguous", resolved)
+        return TripUnassign(listing=ref, trip=resolved[0])
+
+    m = _UPDATE_RE.fullmatch(text)
+    if m:
+        # The name may hold words that look like verbs, so try each split point.
+        for um in re.finditer(r"\s(rename|umbenennen|dates?|datum|guests?|g[aä]ste|start)\s", " " + text[5:] + " ", re.I):
+            name = text[5:][: um.start()].strip()
+            hits = [n for n in trip_names if n.casefold() == name.casefold()]
+            if hits:
+                value = text[5:][um.end() - 1:].strip()
+                if not value:
+                    break
+                return _update(hits[0], um.group(1), value, today)
+        return Clarify("unknown", list(trip_names))
+
+    m = _LIST_RE.fullmatch(text)
+    if m and trip_names:
+        trip = _resolve(m.group(1), trip_names)
+        return trip if isinstance(trip, Clarify) else TripList(trip=trip)
+
+    return None

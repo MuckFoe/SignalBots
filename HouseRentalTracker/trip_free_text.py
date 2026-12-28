@@ -1,0 +1,118 @@
+"""Spec 013 task 10: route trip intents from the shared free-text classifier.
+
+The model's pick is checked here against the chat's real trips and listings;
+anything invalid or ambiguous becomes a clarify question (never a guess).
+"""
+from __future__ import annotations
+
+from datetime import date
+
+import free_text
+import listing_resolver
+import trip_handlers
+import trip_parse as tp
+import trip_render
+import trip_store as ts
+
+TRIP_KINDS = free_text.TRIP_KINDS
+
+
+def build_context(storage, scope_id: str) -> free_text.Context:
+    with storage._connect() as conn:
+        ts.ensure_schema(conn)
+        names = tuple(s.trip.name for s in ts.list_trips(conn, scope_id))
+        question = ts.get_pending_question(conn, scope_id) is not None
+    refs: list[str] = []
+    for idx, row in enumerate(storage.list_listings(scope_id), start=1):
+        refs.append(f"{idx}: {row['label']}")
+    return free_text.Context(names, tuple(refs), question)
+
+
+def _date(value):
+    try:
+        return date.fromisoformat(value) if value else None
+    except ValueError:
+        return False
+
+
+def _trip(storage, scope_id, name):
+    """The chat's trip name for the model's pick, or a Clarify."""
+    with storage._connect() as conn:
+        ts.ensure_schema(conn)
+        names = [s.trip.name for s in ts.list_trips(conn, scope_id)]
+        found = ts.resolve_trip(conn, scope_id, name) if name else None
+    if isinstance(found, ts.Trip):
+        return found.name
+    return tp.Clarify("unknown", names)
+
+
+def _listing(storage, scope_id, ref):
+    """The position of the listing as a string, or a Clarify."""
+    rows = list(storage.list_listings(scope_id))
+    found = listing_resolver.resolve_listing(storage, scope_id, ref) if rows else None
+    if found is None or isinstance(found, listing_resolver.Ambiguous):
+        return tp.Clarify("listing", [r["label"] for r in rows])
+    return str(next(i for i, r in enumerate(rows, start=1) if r["id"] == found["id"]))
+
+
+def to_trip_intent(storage, scope_id: str, intent: free_text.Intent):
+    """A trip_parse intent (or Clarify) for a trip kind of the classifier."""
+    kind = intent.kind
+    if kind == "trip_show":
+        if not intent.trip:
+            return tp.TripsList()
+        trip = _trip(storage, scope_id, intent.trip)
+        return trip if isinstance(trip, tp.Clarify) else tp.TripList(trip=trip)
+    if kind == "trip_new":
+        if not intent.trip:
+            return tp.Clarify("unknown", [])
+        start, end = _date(intent.start), _date(intent.end)
+        if start is False or end is False or (start is None) != (end is None) or (start and end < start):
+            return tp.Clarify("dates")
+        return tp.TripCreate(name=intent.trip, start=start, end=end, guests=intent.guests, address=intent.address)
+    if kind in ("trip_change", "trip_delete"):
+        trip = _trip(storage, scope_id, intent.trip)
+        if isinstance(trip, tp.Clarify):
+            return trip
+        if kind == "trip_delete":
+            return tp.TripDelete(trip=trip)
+        start, end = _date(intent.start), _date(intent.end)
+        if start is False or end is False or (start is None) != (end is None) or (start and end < start):
+            return tp.Clarify("dates")
+        if not (intent.new_name or start or intent.guests or intent.address):
+            return tp.Clarify("unknown", [])
+        return tp.TripUpdate(trip=trip, name=intent.new_name, start=start, end=end,
+                             guests=intent.guests, address=intent.address)
+    if kind in ("trip_assign", "trip_unassign"):
+        listing = _listing(storage, scope_id, intent.listing_ref)
+        if isinstance(listing, tp.Clarify):
+            return listing
+        names = list(intent.trips) or ([intent.trip] if intent.trip else [])
+        picked = [_trip(storage, scope_id, n) for n in names] or [tp.Clarify("unknown", [])]
+        for p in picked:
+            if isinstance(p, tp.Clarify):
+                return p
+        if kind == "trip_assign":
+            return tp.TripAssign(listing=listing, trips=picked)
+        return tp.TripUnassign(listing=listing, trip=picked[0])
+    return None
+
+
+def route(storage, scope_id: str, sender: str, intent: free_text.Intent, lang: str) -> str | None:
+    """Reply for a trip intent; None when the message is not for the trip feature."""
+    if intent.kind not in TRIP_KINDS:
+        return None
+    if intent.kind == "trip_answer":
+        answer = tp.TripAnswer(trips=None if intent.no_trip else list(intent.trips))
+        if not intent.no_trip and not intent.trips:
+            return None
+        reply = trip_handlers.trip_answer(storage, scope_id, answer, lang)
+        return reply or None
+    parsed = to_trip_intent(storage, scope_id, intent)
+    if parsed is None:
+        return None
+    if isinstance(parsed, tp.TripList):
+        with storage._connect() as conn:
+            trip = next((x.trip for x in ts.list_trips(conn, scope_id) if x.trip.name == parsed.trip), None)
+        return trip_render.render_list(storage, scope_id, lang, trip)
+    return trip_handlers.handle_trip_intent(storage, scope_id, sender, parsed, lang)

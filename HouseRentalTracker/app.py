@@ -4,14 +4,15 @@ import os
 import queue
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime
 from typing import Dict, Optional
 
 from dotenv import load_dotenv
 from flask import Flask, request
 
 from bot_registry import runtime_bot_id
-from commands import format_change_message, handle_command, text_for
+from commands import format_change_message, format_trip_over_message, handle_command, text_for
+import trip_planner
 from poller import Poller, load_custom_hosts
 from scrapers import ScraperRegistry
 from signal_client import SignalClient
@@ -118,9 +119,21 @@ def _run_poll(pass_scheduled: bool = False) -> None:
     if pass_scheduled:
         storage.set_poll_state("last_scheduled_poll_key", _poll_slot_key(now))
 
-    for row, changed, result in poller.poll_all():
+    _announce_ended_trips()
+    for outcome in poller.poll_all():
+        row, changed, result = outcome
         if changed:
-            _notify_scope(row["scope_id"], format_change_message(storage, row["scope_id"], row["label"], result))
+            _notify_scope(
+                row["scope_id"],
+                format_change_message(storage, row["scope_id"], row["label"], result, outcome.target),
+            )
+
+
+def _announce_ended_trips() -> None:
+    today = date.today()
+    for trip in trip_planner.ended_trips_to_announce(storage, today):
+        _notify_scope(trip.scope_id, format_trip_over_message(storage, trip.scope_id, trip))
+        trip_planner.mark_ended_notified(storage, trip.scope_id, trip.id, today)
 
 
 def _run_poll_loop() -> None:

@@ -4,6 +4,9 @@ from dataclasses import asdict, dataclass, field as dataclass_field, fields
 from typing import Any
 
 
+NON_TRACKED_FIELDS = ("error", "fallback_failed", "page_html", "page_text", "nights")
+
+
 @dataclass
 class ScrapeResult:
     available: bool | None = None
@@ -27,11 +30,16 @@ class ScrapeResult:
     # Set when the LLM/browser fallback was needed but failed (Mac mini off, timeout, render error).
     # Not stored; the poller then keeps the last known values instead of reporting "unknown".
     fallback_failed: bool = dataclass_field(default=False, compare=False)
+    # The page the scraper already fetched, carried for the listing file (spec 012). Not stored,
+    # not compared, not tracked: they never trigger a change alert.
+    page_html: str | None = dataclass_field(default=None, compare=False, repr=False)
+    page_text: str | None = dataclass_field(default=None, compare=False, repr=False)
+    nights: int | None = dataclass_field(default=None, compare=False)
 
     def tracked_values(self) -> dict[str, Any]:
         tracked = {}
         for field in fields(self):
-            if field.name in ("error", "fallback_failed"):
+            if field.name in NON_TRACKED_FIELDS:
                 continue
             tracked[field.name] = getattr(self, field.name)
         return tracked

@@ -289,10 +289,14 @@ class JsonLdAdapter:
                 item_type = str(item.get("@type", ""))
                 if "VacationRental" not in item_type and "LodgingBusiness" not in item_type and "Product" not in item_type:
                     continue
-                return self._from_json_ld(item, guests)
+                result = self._from_json_ld(item, guests)
+                result.page_html = html
+                return result
 
         lat, lon = _extract_coordinates(html)
-        return ScrapeResult(lat=lat, lon=lon, guests_max=guests, error="No vacation rental JSON-LD found.")
+        return ScrapeResult(
+            lat=lat, lon=lon, guests_max=guests, error="No vacation rental JSON-LD found.", page_html=html
+        )
 
     def _from_json_ld(self, item: dict, guests: int) -> ScrapeResult:
         title = item.get("name") or item.get("title")
@@ -440,7 +444,14 @@ class ScraperRegistry:
         if adapter is None:
             return ScrapeResult(error="No scraper available for this URL.")
         result = adapter.scrape(url, check_in, check_out, guests)
-        return self._llm_fill(result, url, check_in, check_out, guests)
+        result = self._llm_fill(result, url, check_in, check_out, guests)
+        result.nights = (check_out - check_in).days
+        if result.page_html and not result.page_text:
+            try:
+                result.page_text = llm_extract.page_text(result.page_html)
+            except Exception:
+                logger.exception("Could not make page text for %s", url)
+        return result
 
     def _llm_fill(self, result: ScrapeResult, url: str, check_in: date, check_out: date, guests: int) -> ScrapeResult:
         """Let the local LLM read the page when the scraper missed price or availability.
@@ -455,6 +466,8 @@ class ScraperRegistry:
 
         html = _request_text(url)
         if html:
+            if not result.page_html:
+                result.page_html = html
             extraction = self._extract(html, url, check_in, check_out, guests)
             if extraction is None:
                 result.fallback_failed = True  # LLM down: the browser step would be pointless
@@ -469,6 +482,8 @@ class ScraperRegistry:
                 failed = True
             else:
                 failed = False
+                result.page_html = rendered.html
+                result.page_text = None
                 extraction = self._extract(rendered.html, url, check_in, check_out, guests, rendered.captured)
                 if extraction is None:
                     failed = True

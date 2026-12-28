@@ -5,6 +5,7 @@ import unittest
 from datetime import date
 
 from scrape_types import ScrapeResult
+import listing_facts
 from storage import MIGRATION, Storage
 
 PERSON_COLUMNS = {"sender", "requested_by", "added_by", "paid_by", "created_by", "member_sender", "from_sender", "to_sender"}
@@ -54,6 +55,130 @@ class MoveAndMergeTests(unittest.TestCase):
         st.merge_member(NEW_SCOPE, ANNA_SIGNAL, ANNA_WA)
         self.assertTrue(st.is_admin(NEW_SCOPE, ANNA_WA))
         self.assertEqual(st.list_listings(NEW_SCOPE)[0]["added_by"], ANNA_WA)
+
+
+class ListingFileTests(unittest.TestCase):
+    def _store(self):
+        path = os.path.join(tempfile.mkdtemp(), "r.db")
+        st = Storage(path)
+        st.add_listing(
+            OLD_SCOPE, "Haus am See", "https://example-rentals.de/1", "json_ld",
+            date(2027, 7, 1), date(2027, 7, 8), 2, ScrapeResult(), None, None, added_by=ANNA_SIGNAL,
+        )
+        listing_id = st.list_listings(OLD_SCOPE)[0]["id"]
+        with st._connect() as conn:
+            listing_facts.upsert_note(conn, OLD_SCOPE, listing_id, "fireplace", "Kamin", "Kamin", ANNA_SIGNAL, date(2026, 12, 1))
+            conn.commit()
+        return path, st, listing_id
+
+    def _count(self, path, scope=None):
+        conn = sqlite3.connect(path)
+        sql = "SELECT COUNT(*) FROM listing_fact" + (" WHERE scope_id = ?" if scope else "")
+        return conn.execute(sql, (scope,) if scope else ()).fetchone()[0]
+
+    def test_untrack_deletes_listing_file(self) -> None:
+        path, st, _ = self._store()
+        self.assertEqual(self._count(path), 1)
+        self.assertTrue(st.delete_listing(OLD_SCOPE, "Haus am See"))
+        self.assertEqual(self._count(path), 0)
+
+    def test_move_and_merge_carry_the_file(self) -> None:
+        path, st, _ = self._store()
+        st.move_scope(OLD_SCOPE, NEW_SCOPE, OLD_GROUP, NEW_GROUP)
+        self.assertEqual(self._count(path, NEW_SCOPE), 1)
+        self.assertEqual(self._count(path, OLD_SCOPE), 0)
+        st.merge_member(NEW_SCOPE, ANNA_SIGNAL, ANNA_WA)
+        conn = sqlite3.connect(path)
+        self.assertEqual(conn.execute("SELECT author_member_id FROM listing_fact").fetchone()[0], ANNA_WA)
+
+    def test_restart_keeps_rows(self) -> None:
+        path, _, _ = self._store()
+        Storage(path)
+        self.assertEqual(self._count(path), 1)
+
+
+class TripWiringTests(unittest.TestCase):
+    def _store(self):
+        import trip_store
+        path = os.path.join(tempfile.mkdtemp(), "r.db")
+        st = Storage(path)
+        for n in (1, 2):
+            st.add_listing(
+                OLD_SCOPE, f"Haus {n}", f"https://example-rentals.de/{n}", "json_ld",
+                date(2027, 7, 1), date(2027, 7, 8), 2, ScrapeResult(), None, None, added_by=ANNA_SIGNAL,
+            )
+        ids = [r["id"] for r in st.list_listings(OLD_SCOPE)]
+        with st._connect() as conn:
+            trip = trip_store.create_trip(conn, OLD_SCOPE, "Sommer")
+            tid = trip.id
+            trip_store.add_to_trips(conn, OLD_SCOPE, ids[0], [tid])
+            trip_store.add_to_trips(conn, OLD_SCOPE, ids[1], [tid])
+            for i in ids:
+                trip_store.save_check_state(conn, OLD_SCOPE, i, tid, {"a": 1}, 10, 5.0, "2026-12-01T00:00:00")
+            trip_store.set_pending_question(conn, OLD_SCOPE, ids[0], "2026-12-01T00:00:00")
+            trip_store.set_pending_delete(conn, OLD_SCOPE, tid, "2026-12-01T00:00:00")
+            conn.commit()
+        return path, st, ids, tid
+
+    def _n(self, path, table, scope=None):
+        conn = sqlite3.connect(path)
+        sql = f"SELECT COUNT(*) FROM {table}" + (" WHERE scope_id = ?" if scope else "")
+        return conn.execute(sql, (scope,) if scope else ()).fetchone()[0]
+
+    def test_move_carries_trips_and_drops_pending(self) -> None:
+        path, st, _, _ = self._store()
+        st.move_scope(OLD_SCOPE, NEW_SCOPE, OLD_GROUP, NEW_GROUP)
+        for table, n in (("trips", 1), ("trip_listings", 2), ("trip_check_state", 2)):
+            self.assertEqual(self._n(path, table, NEW_SCOPE), n, table)
+            self.assertEqual(self._n(path, table, OLD_SCOPE), 0, table)
+        self.assertEqual(self._n(path, "pending_trip_question"), 0)
+        self.assertEqual(self._n(path, "pending_trip_delete"), 0)
+
+    def test_move_drops_pending_add_trips(self) -> None:
+        path, st, _, tid = self._store()
+        with st._connect() as conn:
+            conn.execute("INSERT INTO pending_add_trips VALUES (?, ?, ?)", (OLD_SCOPE, ANNA_SIGNAL, str(tid)))
+            conn.commit()
+        self.assertEqual(self._n(path, "pending_add_trips"), 1)
+        st.move_scope(OLD_SCOPE, NEW_SCOPE, OLD_GROUP, NEW_GROUP)
+        self.assertEqual(self._n(path, "pending_add_trips"), 0)
+
+    def test_restart_keeps_trips(self) -> None:
+        path, _, _, _ = self._store()
+        Storage(path)
+        self.assertEqual(self._n(path, "trips"), 1)
+        self.assertEqual(self._n(path, "trip_listings"), 2)
+        self.assertEqual(self._n(path, "trip_check_state"), 2)
+
+    def test_untrack_leaves_no_link_or_state_but_trip_stays(self) -> None:
+        path, st, ids, _ = self._store()
+        self.assertTrue(st.delete_listing(OLD_SCOPE, "Haus 1"))
+        conn = sqlite3.connect(path)
+        for table in ("trip_listings", "trip_check_state"):
+            self.assertEqual(conn.execute(f"SELECT COUNT(*) FROM {table} WHERE listing_id = ?", (ids[0],)).fetchone()[0], 0)
+            self.assertEqual(conn.execute(f"SELECT COUNT(*) FROM {table} WHERE listing_id = ?", (ids[1],)).fetchone()[0], 1)
+        self.assertEqual(self._n(path, "trips"), 1)
+
+    def test_trip_delete_leaves_no_state(self) -> None:
+        import trip_store
+        path, st, _, tid = self._store()
+        with st._connect() as conn:
+            trip_store.delete_trip(conn, OLD_SCOPE, tid)
+        self.assertEqual(self._n(path, "trip_check_state"), 0)
+        self.assertEqual(self._n(path, "trip_listings"), 0)
+
+    def test_pre_feature_database_starts_cleanly(self) -> None:
+        path, st, ids, _ = self._store()
+        conn = sqlite3.connect(path)
+        for t in ("trip_check_state", "trip_listings", "trips", "pending_trip_question", "pending_trip_delete"):
+            conn.execute(f"DROP TABLE {t}")
+        conn.commit()
+        before = conn.execute("SELECT * FROM listings ORDER BY id").fetchall()
+        conn.close()
+        Storage(path)
+        conn = sqlite3.connect(path)
+        self.assertEqual(conn.execute("SELECT * FROM listings ORDER BY id").fetchall(), before)
+        self.assertEqual(self._n(path, "trips"), 0)
 
 
 if __name__ == "__main__":

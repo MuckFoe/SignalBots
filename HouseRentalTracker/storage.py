@@ -8,19 +8,23 @@ from typing import Any, List, Optional
 
 from scrape_types import NOTIFY_CHANGE_FIELDS, TRACKED_FIELDS, ScrapeResult
 from dialogue_utils import STALE_STEP, dialogue_ttl_minutes, is_dialogue_stale
+import listing_facts
 import scope_migration
+import trip_store
 
 _IN_SCOPE = "scope_id = ?"
 
 # No member names are kept here, so nothing can be claimed after a move; the
 # person completing the move becomes admin of the new group.
 MIGRATION = scope_migration.MigrationSpec(
-    scope_tables=("chat_admins", "chat_settings", "command_usage", "custom_hosts", "listings"),
-    transient_tables=("pending_listing_adds",),
+    scope_tables=("chat_admins", "chat_settings", "command_usage", "custom_hosts", "listing_fact", "listings",
+                  "trip_check_state", "trip_listings", "trips"),
+    transient_tables=("pending_add_trips", "pending_listing_adds", "pending_trip_delete", "pending_trip_question"),
     person_columns=(
         ("chat_admins", "sender", _IN_SCOPE),
         ("command_usage", "sender", _IN_SCOPE),
         ("listings", "added_by", _IN_SCOPE),
+        ("listing_fact", "author_member_id", _IN_SCOPE),
     ),
 )
 
@@ -210,6 +214,13 @@ class Storage:
             )
             self._ensure_column(conn, "listings", "added_by", "TEXT NOT NULL DEFAULT ''")
             self._ensure_dialogue_columns(conn, "pending_listing_adds")
+            listing_facts.ensure_schema(conn)
+            trip_store.ensure_schema(conn)
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS pending_add_trips ("
+                "scope_id TEXT NOT NULL, sender TEXT NOT NULL, trip_ids TEXT NOT NULL, "
+                "PRIMARY KEY(scope_id, sender))"
+            )
             conn.commit()
 
     def _ensure_dialogue_columns(self, conn: sqlite3.Connection, table: str) -> None:
@@ -593,6 +604,9 @@ class Storage:
             return False
         with self._connect() as conn:
             conn.execute("DELETE FROM listing_changes WHERE listing_id = ?", (row["id"],))
+            listing_facts.delete_file(conn, scope_id, row["id"])
+            conn.execute("DELETE FROM trip_listings WHERE listing_id = ?", (row["id"],))
+            conn.execute("DELETE FROM trip_check_state WHERE listing_id = ?", (row["id"],))
             conn.execute("DELETE FROM listings WHERE id = ?", (row["id"],))
             conn.commit()
         return True

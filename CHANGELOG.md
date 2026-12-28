@@ -1,5 +1,123 @@
 # Changelog
 
+## 2026-12-28 – Rental bot: trips
+
+### For the groups
+
+Only the rental bot changed; chore and expense chats get no message.
+
+```rentals-de
+📢 Neu beim Ferienhaus-Bot: Reisen (Trips)
+
+🧳 Plant ihr mehrere Urlaube, legt für jeden einen Trip an, z. B. „trip neu Skifahren 14.-21.2. 6 Gäste ab München“. Datum, Gästezahl und Startadresse sind optional und lassen sich später ändern: „trip Skifahren datum 15.-22.2.“, „trip Skifahren gäste 5“, „trip Skifahren start Köln“, „trip Skifahren umbenennen Skiwoche“.
+
+🏠 Unterkünfte zuordnen: „trip zuordnen 3 Skifahren“ (auch mehrere: „trip zuordnen 3 Skifahren, Sommer“) oder frei: „pack Haus 3 in den Sommertrip“. Wieder heraus: „trip entfernen 3 Skifahren“ oder „nimm Haus 1 aus Skifahren raus“. Die Unterkunft bleibt dabei immer beobachtet.
+
+📋 „trips“ zeigt alle Trips mit Daten, Gästen, Startadresse und Anzahl Häuser. „liste Skifahren“ zeigt nur die Häuser dieses Trips. Die normale Liste ist erst gruppiert nach Trip, sobald es einen Trip gibt; ein Haus in zwei Trips steht unter beiden, der Rest unter „Kein Trip“.
+
+🔔 Der Bot prüft jedes Haus für die Daten und die Gästezahl des Trips (bei mehreren Trips einmal pro Trip). Die Meldung beginnt dann mit „🧳 Trip 'Skifahren': 14.–21. Februar 2027 · 6 Gäste“. Ist ein Trip vorbei, schreibt der Bot das einmal und prüft dafür nichts mehr. Der Trip bleibt in der Liste, bis ihr ihn löscht.
+
+➕ Neues Haus: „für Skifahren <Link>“ legt es gleich in den Trip. Ohne Angabe fragt der Bot, für welchen Trip es ist; antworte mit dem Namen oder „keine“.
+
+🗑️ „trip löschen Skifahren“ fragt erst nach (ja/nein); die Häuser bleiben beobachtet. Ist der Bot unsicher, welchen Trip oder welches Haus du meinst, fragt er nach und ändert nichts.
+
+Chats ohne Trips merken keinen Unterschied.
+```
+
+```rentals-en
+📢 New in the holiday rental bot: trips
+
+🧳 Planning several holidays? Create a trip for each, e.g. "trip new Skiing 14.-21.2. 6 guests from Munich". Dates, guest count and start address are optional and can be changed later: "trip Skiing dates 15.-22.2.", "trip Skiing guests 5", "trip Skiing start Cologne", "trip Skiing rename Ski week".
+
+🏠 Put houses in a trip: "trip add 3 Skiing" (several at once: "trip add 3 Skiing, Summer") or in plain words: "put house 3 in the summer trip". To take one out: "trip remove 3 Skiing" or "take house 1 out of skiing". The house is always still watched.
+
+📋 "trips" shows all trips with dates, guests, start address and number of houses. "list Skiing" shows only that trip's houses. Once there is a trip, the normal list is grouped by trip; a house in two trips appears under both, the rest under "No trip".
+
+🔔 The bot checks each house for the trip's dates and guest count (once per trip if a house is in several). The alert then starts with "🧳 Trip 'Skiing': 14–21 February 2027 · 6 guests". When a trip is over the bot says so once and stops checking for it. The trip stays in the list until you delete it.
+
+➕ New house: "for Skiing <link>" puts it straight into the trip. Without a trip the bot asks which trip it is for; reply with the name or "none".
+
+🗑️ "trip delete Skiing" asks first (yes/no); the houses stay watched. If the bot is unsure which trip or house you mean, it asks and changes nothing.
+
+Chats without trips notice no difference.
+```
+
+### Under the hood
+
+- Spec 013. New `trip_store` (tables `trips`, `trip_listings`,
+  `trip_check_state`; store functions take an open connection first; FK cascade
+  is not active, so `delete_trip` and `Storage.delete_listing` delete link and
+  state rows explicitly; `start_geo` stored as `"lat,lon"`), `trip_parse` (short
+  commands), `trip_handlers` (create, change, delete with a yes/no dialogue,
+  assign, add flow with table `pending_add_trips`), `trip_planner` (check
+  targets, ended trips, drive origin), `trip_render` (list per trip, grouped
+  list only when the chat has trips) and `trip_free_text` (trip intents join
+  the shared classifier of spec 012: one LLM call).
+- The watcher runs one check per target; the own-dates state stays in the
+  `listings` row, trip targets keep theirs in `trip_check_state`. Listings of a
+  chat without trips take the old path. A trip is over the day after its end
+  date; `app._run_poll` sends the notice once (`ended_notified`).
+- Group move (spec 002) carries `trips`, `trip_listings`, `trip_check_state`
+  and drops `pending_trip_question`, `pending_trip_delete`, `pending_add_trips`.
+- `list <unknown name>` in a chat with trips now answers "unknown trip"; in a
+  chat without trips it behaves as before.
+- Still owed by hand before release: the live check of the free-text phrasings
+  (FR1, FR3, FR7, FR10, FR20) with the Mac mini model.
+- Specs 013 (as built), 007 (FR15-FR16) and 002 (FR11) updated.
+
+## 2026-12-28 – Rental bot: ask about a house, add notes
+
+### For the groups
+
+Only the rental bot changed; chore and expense chats get no message.
+
+```rentals-de
+📢 Neu beim Ferienhaus-Bot
+
+🏠 Frag einfach nach einem Haus, z. B. „Wie viele Schlafzimmer hat Haus 3?“ oder „Gibt es dort eine Spülmaschine?“. Der Bot merkt sich alles, was auf der Inseratsseite steht, und antwortet daraus.
+
+🔎 Steht etwas nicht auf der Seite, kann er es oft nachschlagen (z. B. „Wie weit ist es bis zum nächsten Skilift?“, „Wie lange fahren wir von München?“) oder ausrechnen (z. B. „Preis pro Person und Nacht?“). Er sagt immer dazu, woher die Angabe kommt: Inserat, Gruppennotiz, nachgeschlagen oder berechnet. Weiß er etwas nicht, sagt er das und rät nicht.
+
+📝 Notizen: „Notiz Haus 3: Kamin ist kaputt“ speichert es für die Gruppe. Eine Gruppennotiz gilt vor der Seite. Zum Entfernen schreib z. B. „Lösche die Notiz Kamin für Haus 3“.
+
+📋 „Was weißt du über Haus 3?“ zeigt alles, was der Bot zu dem Haus weiß, jeweils mit Herkunft und Datum.
+
+Bei mehreren Häusern ohne Angabe fragt der Bot nach, welches du meinst. Nachrichten, die nichts mit den Häusern zu tun haben, ignoriert er weiter.
+```
+
+```rentals-en
+📢 New in the holiday rental bot
+
+🏠 Just ask about a house, e.g. "How many bedrooms does house 3 have?" or "Is there a dishwasher?". The bot remembers everything the listing page says and answers from that.
+
+🔎 If the page doesn't say, it can often look it up (e.g. "How far is the nearest ski lift?", "How long is the drive from Munich?") or work it out (e.g. "price per person per night?"). It always tells you where an answer comes from: listing page, group note, looked up or computed. If it doesn't know, it says so and doesn't guess.
+
+📝 Notes: "note for house 3: fireplace is broken" saves it for the group. A group note wins over the page. To remove one, write e.g. "remove the fireplace note for house 3".
+
+📋 "What do you know about house 3?" shows everything the bot knows about that house, each fact with its source and date.
+
+With several houses and no name, the bot asks which one you mean. Messages that have nothing to do with the houses are still ignored.
+```
+
+### Under the hood
+
+- Spec 012: new `listing_fact` table (one row per fact, mark `page` / `note` /
+  `looked_up` / `computed`), moved with the group (spec 002) and deleted when a
+  listing is removed. `listing_facts` store functions take an open connection
+  first and key by `scope_id`.
+- Page facts are read on track and refreshed on every watcher check
+  (`page_facts`, hooks in `poller`, `scrapers`, `scrape_types`); a read with no
+  facts keeps the old ones. Stored lookups and calculations are dropped when a
+  fact they were based on changes.
+- Lookups (`lookups`) use Nominatim, OSRM, Overpass and Wikipedia (free, no key)
+  services only, sending just the place and the thing looked up.
+- `free_text` classifies free text (explicit note forms without the LLM, else
+  one local-LLM call); `handle_command` ends with `listing_questions` before
+  the group-silence fall-through. Drive time starts come from
+  `start_points`, which delegates to `trip_planner` (spec 013), else the chat's
+  `drive from`.
+- Specs 012, 007 (FR14) and 002 (FR10) updated.
+
 ## 2026-12-02 – Chore bot: faster again, and it leaves messages to others alone
 
 ### For the groups

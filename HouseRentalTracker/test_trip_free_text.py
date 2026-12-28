@@ -1,0 +1,210 @@
+"""Spec 013 task 10: trip intents through the shared free-text classifier (FR20, FR1, FR3, FR7, FR10)."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from datetime import date
+from unittest import mock
+
+import free_text
+import llm_extract
+import trip_store as ts
+from commands import handle_command
+from poller import Poller
+from scrape_types import ScrapeResult
+from scrapers import ScraperRegistry
+from storage import Storage
+
+ANNA = "+491700000001"
+SCOPE = f"dm:{ANNA}"
+GROUP = "grp1"
+
+
+class FakeLlm:
+    def __init__(self, answer=None):
+        self.answer = answer
+        self.calls = 0
+        self.prompts = []
+
+    def complete(self, messages):
+        self.calls += 1
+        self.prompts.append(messages)
+        return json.dumps(self.answer) if isinstance(self.answer, dict) else self.answer
+
+
+class TripFreeTextTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "r.db")
+        self.storage = Storage(self.path)
+        self.registry = ScraperRegistry()
+        self.poller = Poller(self.storage, self.registry)
+        env = mock.patch.dict(os.environ, {"BOT_REGISTRY": "", "BOT_INSTANCE_ID": "default"})
+        env.start()
+        self.addCleanup(env.stop)
+        p = mock.patch.object(Poller, "initial_scrape",
+                              return_value=(ScrapeResult(available=True, total_price=100.0), None, None))
+        p.start()
+        self.addCleanup(p.stop)
+        self.conn = sqlite3.connect(self.path)
+        self.conn.row_factory = sqlite3.Row
+        ts.ensure_schema(self.conn)
+        self.addCleanup(self.conn.close)
+        self.llm = FakeLlm()
+        llm_extract.set_client(self.llm)
+        self.addCleanup(llm_extract.set_client, None)
+        self.storage.set_language(SCOPE, "en")
+
+    def say(self, msg, answer=None):
+        self.llm.answer = answer
+        r = handle_command(self.storage, self.registry, self.poller, msg, ANNA, SCOPE, None)
+        return "\n".join(r) if isinstance(r, list) else str(r)
+
+    def add_listings(self, n=3):
+        for i in range(1, n + 1):
+            self.storage.add_listing(
+                SCOPE, str(i), f"https://example.com/{i}", "json_ld", date(2027, 7, 1), date(2027, 7, 8), 4,
+                ScrapeResult(available=True, total_price=1200.0), None, None)
+
+    def trips(self):
+        return [s.trip.name for s in ts.list_trips(self.conn, SCOPE)]
+
+    def members(self, listing_idx):
+        lid = self.storage.list_listings(SCOPE)[listing_idx - 1]["id"]
+        return [t.name for t in ts.trips_of(self.conn, SCOPE, lid)]
+
+    def test_assign_cross_language_reply_in_chat_language(self):
+        self.say("trip new Summer")
+        self.add_listings(3)
+        self.llm.calls = 0
+        out = self.say("pack Haus 3 in den Sommertrip",
+                       {"kind": "trip_assign", "listing_ref": "Haus 3", "trips": ["Summer"]})
+        self.assertEqual(self.members(3), ["Summer"])
+        self.assertIn("Summer", out)
+        self.assertNotIn("zugeordnet", out.lower())
+        self.assertEqual(self.llm.calls, 1)
+
+    def test_prompt_names_real_trips_and_listings(self):
+        self.say("trip new Summer")
+        self.add_listings(1)
+        self.say("pack it please", {"kind": "chatter"})
+        text = json.dumps(self.llm.prompts[-1])
+        self.assertIn("Summer", text)
+        self.assertIn("trip_assign", text)
+
+    def test_unknown_trip_clarifies_and_changes_nothing(self):
+        self.say("trip new Summer")
+        self.add_listings(2)
+        out = self.say("pack Haus 2 into the winter trip",
+                       {"kind": "trip_assign", "listing_ref": "Haus 2", "trips": ["Winter"]})
+        self.assertIn("Summer", out)
+        self.assertEqual(self.members(2), [])
+
+    def test_unknown_trip_on_delete_clarifies(self):
+        self.say("trip new Summer")
+        out = self.say("drop the winter trip", {"kind": "trip_delete", "trip": "Winter"})
+        self.assertTrue(out)
+        self.assertEqual(self.trips(), ["Summer"])
+
+    def test_delete_asks_to_confirm(self):
+        self.say("trip new Summer")
+        self.say("please delete the summer trip", {"kind": "trip_delete", "trip": "summer"})
+        self.assertEqual(self.trips(), ["Summer"])
+        self.say("yes")
+        self.assertEqual(self.trips(), [])
+
+    def test_create_with_dates_and_guests(self):
+        self.say("we should plan a skiing trip", {
+            "kind": "trip_new", "trip": "Skiing", "start": "2027-02-14", "end": "2027-02-21", "guests": 4})
+        s = ts.list_trips(self.conn, SCOPE)[0].trip
+        self.assertEqual((s.name, s.guests), ("Skiing", 4))
+        self.assertEqual(str(s.start_date), "2027-02-14")
+
+    def test_create_with_one_date_clarifies(self):
+        out = self.say("lets do a ski week from feb 14", {"kind": "trip_new", "trip": "Skiing", "start": "2027-02-14"})
+        self.assertTrue(out)
+        self.assertEqual(self.trips(), [])
+
+    def test_change_guests(self):
+        self.say("trip new Skiing")
+        self.say("we are 6 for skiing now", {"kind": "trip_change", "trip": "Skiing", "guests": 6})
+        self.assertEqual(ts.list_trips(self.conn, SCOPE)[0].trip.guests, 6)
+
+    def test_show_trips_and_one_trip(self):
+        self.say("trip new Skiing")
+        self.assertIn("Skiing", self.say("which trips do we have?", {"kind": "trip_show"}))
+        self.assertIn("Skiing", self.say("what is in skiing?", {"kind": "trip_show", "trip": "Skiing"}))
+
+    def test_unassign(self):
+        self.say("trip new Skiing")
+        self.add_listings(1)
+        self.say("trip add 1 skiing")
+        self.say("take house 1 out of skiing", {"kind": "trip_unassign", "listing_ref": "house 1", "trip": "Skiing"})
+        self.assertEqual(self.members(1), [])
+
+    def test_ambiguous_listing_clarifies(self):
+        self.say("trip new Skiing")
+        self.add_listings(2)
+        out = self.say("put it in skiing", {"kind": "trip_assign", "listing_ref": None, "trips": ["Skiing"]})
+        self.assertTrue(out)
+        self.assertEqual(self.members(1) + self.members(2), [])
+
+    def test_answer_to_which_trip_question(self):
+        self.say("trip new Skiing")
+        self.say("trip new Beach")
+        self.say("add https://www.airbnb.com/rooms/900 2027-07-01 2027-07-08 2")
+        self.say("yes")
+        self.assertTrue(ts.get_pending_question(self.conn, SCOPE))
+        out = self.say("the beach one", {"kind": "trip_answer", "trips": ["Beach"]})
+        self.assertEqual(self.members(1), ["Beach"])
+        self.assertIn("Beach", out)
+
+    def test_answer_none(self):
+        self.say("trip new Skiing")
+        self.say("add https://www.airbnb.com/rooms/900 2027-07-01 2027-07-08 2")
+        self.say("yes")
+        self.say("no trip for that", {"kind": "trip_answer", "no_trip": True})
+        self.assertEqual(self.members(1), [])
+        self.assertIsNone(ts.get_pending_question(self.conn, SCOPE))
+
+    def test_answer_without_question_falls_through_silently_in_group(self):
+        self.say("trip new Skiing")
+        self.llm.answer = {"kind": "trip_answer", "trips": ["Skiing"]}
+        self.storage.set_language(SCOPE, "en")
+        out = self.say("skiing it is", {"kind": "trip_answer", "trips": ["Skiing"]})
+        self.assertNotIn("Skiing it", out)
+        self.assertEqual(self.members(1) if self.storage.list_listings(SCOPE) else [], [])
+
+    def test_chatter_sends_nothing_in_group(self):
+        g = "grp-chatter"
+        self.storage.set_language(g, "en")
+        self.storage.add_admin(g, ANNA)
+        self.storage.set_bot_id(g, "default")
+        self.llm.answer = {"kind": "chatter"}
+        r = handle_command(self.storage, self.registry, self.poller, "what a nice day", ANNA, g, "gid")
+        self.assertEqual(r, "")
+
+    def test_explicit_commands_do_not_call_llm(self):
+        self.say("trip new Skiing")
+        self.say("trips")
+        self.say("list skiing")
+        self.assertEqual(self.llm.calls, 0)
+
+    def test_garbage_trip_kind_fields_are_safe(self):
+        self.say("trip new Skiing")
+        out = self.say("hm", {"kind": "trip_change", "trip": "Skiing", "guests": "many", "start": "x", "end": "y"})
+        self.assertTrue(out)  # clarify: nothing changed
+        self.assertIsNone(ts.list_trips(self.conn, SCOPE)[0].trip.guests)
+
+    def test_classify_parses_trip_fields(self):
+        llm_extract.set_client(FakeLlm({"kind": "trip_assign", "listing_ref": "Haus 3", "trips": ["A", " B "], "guests": 2}))
+        i = free_text.classify("x", "de", free_text.Context(("A", "B"), ("1",)))
+        self.assertEqual((i.kind, i.trips, i.guests), ("trip_assign", ("A", "B"), 2))
+
+
+if __name__ == "__main__":
+    unittest.main()

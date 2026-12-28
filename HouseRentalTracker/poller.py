@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from datetime import date, datetime
 
+import listing_facts
+import page_facts
+import trip_planner
+import trip_store
 from drive_time import driving_time_minutes
 from scrape_types import TRACKED_FIELDS, ScrapeResult
 from scrapers import ScraperRegistry
@@ -12,10 +17,111 @@ from utils import hostname, parse_date
 logger = logging.getLogger(__name__)
 
 
+class PollOutcome(tuple):
+    """(row, changed, result), as poll_all always returned, plus which check target it is.
+
+    trip_id is None for the listing's own dates; target is the trip_planner.CheckTarget;
+    drive is (minutes, km) for that target.
+    """
+
+    def __new__(cls, row, changed, result, trip_id=None, target=None, drive=(None, None)):
+        self = super().__new__(cls, (row, changed, result))
+        self.trip_id = trip_id
+        self.target = target
+        self.drive = drive
+        return self
+
+    row = property(lambda self: self[0])
+    changed = property(lambda self: self[1])
+    result = property(lambda self: self[2])
+
+
 class Poller:
-    def __init__(self, storage: Storage, registry: ScraperRegistry) -> None:
+    def __init__(self, storage: Storage, registry: ScraperRegistry, today=date.today) -> None:
         self.storage = storage
         self.registry = registry
+        self.today = today
+        with self.storage._connect() as conn:
+            trip_store.ensure_schema(conn)
+
+    def record_page_facts(self, scope_id: str, listing_id_or_label, result: ScrapeResult) -> None:
+        """Write what the fetched page says into the listing file (spec 012 FR1, FR2).
+
+        A failed read or one with no facts leaves the file as it is; never raises.
+        """
+        if result.error or result.fallback_failed or not (result.page_html or result.page_text):
+            return
+        try:
+            facts = page_facts.extract_page_facts(result.page_html or "", result.page_text or "", result)
+            if not facts:
+                return
+            listing_id = listing_id_or_label
+            if isinstance(listing_id, str):
+                row = self.storage._find_listing(scope_id, listing_id)
+                if row is None:
+                    return
+                listing_id = row["id"]
+            with self.storage._connect() as conn:
+                listing_facts.replace_page_facts(conn, scope_id, listing_id, facts, self.today())
+                conn.commit()
+        except Exception:
+            logger.exception("Could not record page facts for listing %s", listing_id_or_label)
+
+    def poll_targets(self, row) -> list:
+        """One check per check target (spec 013); a listing in no live trip has exactly its own.
+
+        The own target runs poll_listing_row's unchanged path. A trip target scrapes with the
+        trip's dates, guests and start point and keeps its state in trip_check_state.
+        Page facts are written once per poll, from the first readable result.
+        """
+        scope_id = row["scope_id"]
+        with self.storage._connect() as conn:
+            trips_on = trip_store.has_trips(conn, scope_id)
+        targets = trip_planner.check_targets(self.storage, scope_id, row, self.today()) if trips_on else []
+        if not targets or all(t.trip_id is None for t in targets):
+            changed, result = self.poll_listing_row(row)
+            return [PollOutcome(row, changed, result, None, targets[0] if targets else None,
+                                (row["drive_minutes"], row["drive_km"]))]
+        outcomes = []
+        facts_done = False
+        for target in targets:
+            try:
+                outcome = self._poll_trip_target(row, target)
+            except Exception:
+                logger.exception("Failed polling listing %s for trip %s", row["label"], target.trip_id)
+                continue
+            outcomes.append(outcome)
+            if not facts_done and not outcome.result.error and not outcome.result.fallback_failed:
+                self.record_page_facts(scope_id, row["id"], outcome.result)
+                facts_done = True
+        return outcomes
+
+    def _poll_trip_target(self, row, target) -> PollOutcome:
+        scope_id = row["scope_id"]
+        with self.storage._connect() as conn:
+            state = trip_store.get_check_state(conn, row["id"], target.trip_id)
+        result = self.registry.scrape(
+            row["url"], target.start, target.end, target.guests,
+            adapter_id=row["adapter_id"], scope_id=scope_id,
+        )
+        if result.fallback_failed and state:
+            keep_last_known(result, state)
+        if result.lat is not None and result.lon is not None:
+            _name, olat, olon = target.origin
+            drive_minutes, drive_km = driving_time_minutes(olat, olon, result.lat, result.lon)
+        elif state:
+            drive_minutes, drive_km = state.get("drive_minutes"), state.get("drive_km")
+        else:
+            drive_minutes, drive_km = None, None
+        snapshot = self.storage._snapshot_dict(result, drive_minutes, drive_km)
+        changed = False
+        if state is not None:
+            changed = self.storage._notify_snapshot(state) != self.storage._notify_snapshot(snapshot)
+        now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        with self.storage._connect() as conn:
+            trip_store.save_check_state(conn, scope_id, row["id"], target.trip_id, snapshot,
+                                        drive_minutes, drive_km, now)
+        return PollOutcome(row, changed, result, target.trip_id, target, (drive_minutes, drive_km))
 
     def poll_listing_row(self, row) -> tuple[bool, ScrapeResult]:
         check_in = parse_date(row["check_in"])
@@ -37,6 +143,7 @@ class Poller:
             keep_last_known(result, row)
         drive_minutes, drive_km = self._drive_for_scope(row["scope_id"], result, row)
         changed = self.storage.apply_poll_result(row["id"], result, drive_minutes, drive_km)
+        self.record_page_facts(row["scope_id"], row["id"], result)
         return changed, result
 
     def poll_all(self, scope_id: str | None = None) -> list[tuple[object, bool, ScrapeResult]]:
@@ -45,8 +152,7 @@ class Poller:
         rows = self.storage.list_all_active_listings() if scope_id is None else self.storage.list_listings(scope_id)
         for row in rows:
             try:
-                changed, result = self.poll_listing_row(row)
-                outcomes.append((row, changed, result))
+                outcomes.extend(self.poll_targets(row))
             except Exception:
                 logger.exception("Failed polling listing %s", row["label"])
         if scope_id is None:
