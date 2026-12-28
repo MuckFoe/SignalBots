@@ -86,6 +86,11 @@ page says apart from what the bot added.
   THE SYSTEM SHALL give the drive time from each, named by trip.
 - **FR20** WHEN the question names a start point ("from Munich") THE SYSTEM
   SHALL use that one for this answer only.
+- **FR21** WHEN a message is no command and no other free-text kind, but means
+  one of the read-only commands (overview, stats, check, websites, history of a
+  listing, help) THE SYSTEM SHALL let the local LLM match it and run that
+  command as if it had been typed. No command that changes data is ever picked
+  this way; an unsure or invalid match stays chatter.
 
 ## Non-functional requirements
 
@@ -192,6 +197,11 @@ from Munich and one from Cologne, each named by trip.
 **FR20** Given house 3 is in "Skiing" with start Munich, when someone asks "how
 long from Stuttgart to house 3?", then the time is measured from Stuttgart and
 the trip's start address stays Munich.
+
+**FR21** Given a chat with tracked listings, when someone writes "what are we
+watching at the moment?" and the model answers command overview, then the
+overview is sent. Given the model answers command "remove", then nothing is
+sent.
 
 ## Open questions
 

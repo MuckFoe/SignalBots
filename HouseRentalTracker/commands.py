@@ -10,6 +10,7 @@ from bot_registry import load_bot_registry, runtime_bot_id
 from drive_time import format_drive_time
 from poller import Poller
 import free_text
+import listing_resolver
 import trip_free_text
 import listing_questions
 import trip_handlers
@@ -954,6 +955,31 @@ def _dispatch_trip_command(storage: Storage, scope_id: str, sender: str, text: s
     return trip_handlers.handle_trip_intent(storage, scope_id, sender, intent, language)
 
 
+_LLM_COMMAND_TEXT = {
+    "overview": {"en": "overview", "de": "übersicht"},
+    "stats": {"en": "stats", "de": "statistik"},
+    "check": {"en": "check", "de": "prüfen"},
+    "websites": {"en": "websites", "de": "webseiten"},
+    "help": {"en": "help", "de": "hilfe"},
+}
+
+
+def _command_from_intent(storage, registry, poller, intent, sender, scope_id, group_id, language):
+    """Spec 012 FR17: run the plain command the model matched to an unknown message, else None."""
+    if intent.kind != "command" or intent.command not in free_text.COMMANDS:
+        return None
+    if intent.command == "history":
+        row = listing_resolver.resolve_listing(storage, scope_id, intent.listing_ref)
+        if row is None or isinstance(row, listing_resolver.Ambiguous):
+            return None
+        word = "verlauf" if language == "de" else "history"
+        text = f"{word} {row['label']}"
+    else:
+        text = _LLM_COMMAND_TEXT[intent.command].get(language, _LLM_COMMAND_TEXT[intent.command]["en"])
+    # The canonical text is matched by an earlier branch, so this never reaches the classifier again.
+    return handle_command(storage, registry, poller, text, sender, scope_id, group_id)
+
+
 def handle_command(
     storage: Storage,
     registry: ScraperRegistry,
@@ -1171,6 +1197,11 @@ def handle_command(
         if trip_reply:
             return trip_reply
         intent = free_text.CHATTER  # not for the trip feature: no second LLM call
+    command_reply = _command_from_intent(storage, registry, poller, intent, sender, scope_id, group_id, language)
+    if command_reply is not None:
+        return command_reply
+    if intent.kind == "command":
+        intent = free_text.CHATTER  # the model's command could not be run: stay silent
     # --- spec 012: notes, show-file and questions about tracked listings -------
     free_reply = listing_questions.handle_free_text(
         storage, scope_id, sender, command_text, language, date.today(), intent)

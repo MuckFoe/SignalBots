@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-28 – Rental bot: unclear messages are matched to a command
+
+### For the groups
+
+Only the rental bot changed; chore and expense chats get no message.
+
+```rentals-de
+📢 Neu beim Ferienhaus-Bot: Der Bot versteht jetzt auch freie Formulierungen
+
+💬 Du musst den genauen Befehl nicht mehr kennen. „Was beobachten wir gerade?“ zeigt die Übersicht, „wie hat sich der Preis von Haus 2 verändert?“ den Verlauf, „schau mal nach Änderungen“ prüft sofort. Das gilt für übersicht, statistik, prüfen, webseiten, verlauf und hilfe.
+
+Der Bot ändert so nie etwas (kein Entfernen, kein Hinzufügen). Und ist die Nachricht nur Gespräch, bleibt er still.
+```
+
+```rentals-en
+📢 New in the rental bot: it now understands loose wording
+
+💬 You no longer need to know the exact command. "What are we watching at the moment?" shows the overview, "how did the price of house 2 change?" the history, "check for changes" checks right away. This works for overview, stats, check, websites, history and help.
+
+The bot never changes anything this way (no removing, no adding). And if the message is just chat, it stays quiet.
+```
+
+### Under the hood
+
+- Spec 012 FR21. New kind `command` in the shared classifier call (`free_text.py`),
+  limited to `COMMANDS`; `commands._command_from_intent` re-runs `handle_command`
+  with the canonical text. Invalid or unresolvable picks become chatter. Tests in
+  `test_listing_commands.py`.
+- Live check with the Mac mini model still owed.
+
 ## 2026-12-28 – Chore bot: skip a reminder once
 
 ### For the groups
