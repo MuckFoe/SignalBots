@@ -42,24 +42,25 @@ as unknown rather than guessed.
 
 ## 3. Repository and deployment
 
-- [ ] **`deploy_stack.py` uploads a hand-maintained file whitelist**
+- [x] ~~**`deploy_stack.py` uploads a hand-maintained file whitelist**~~ Resolved by spec 009 FR4:
+      whole bot folders are uploaded now.
       (`PROJECTS`, lines 10–81). It has already drifted: no subproject
       `.env.example` is uploaded, and HouseChoreTracker's README, CLAUDE.md,
       four test files, `proxmox_setup.sh` and its four SSH scripts are not
       deployed. A new module added to a bot will silently not ship.
       Sync the directory instead of listing files.
-- [ ] **No backup before destructive deploy steps.** `deploy_stack.py` backs up
+- [x] ~~**No backup before destructive deploy steps.**~~ Resolved by spec 009 FR4: chores,
+      rentals, router and expenses databases are all backed up before the stack goes down. `deploy_stack.py` backs up
       `chores.db` only (line ~151). The other four databases — router, rental,
       expense, grocery — are not backed up before `docker compose down` and
       `docker rm -f`.
 - **question** Is SSH file-copy the permanent deploy mechanism, or a stopgap?
   Marked undecided. Until it is decided, do not build tooling that assumes
   either answer.
-- [ ] **Four compose files define colliding container names and ports.** Root
-      `docker-compose.yml` plus per-project files in HouseChoreTracker,
-      HouseExpenseTracker and HouseRentalTracker. Running a sub-compose while
-      the root stack is up collides. Which is authoritative is not written down
-      anywhere.
+- [ ] **Three compose files define colliding container names and ports.** Root
+      `docker-compose.yml` (authoritative, spec 009 FR1) plus per-project files in
+      HouseChoreTracker and HouseExpenseTracker. HouseRentalTracker's was deleted
+      2026-12-28. Running a sub-compose while the root stack is up collides.
 - [ ] **Two volumes are `external: true`** — `housechoretracker_signal-cli-config`
       and `housechoretracker_bot-data` (`docker-compose.yml:134-135, 139-140`).
       Deploy fails if they do not already exist. The README does not mention it.
@@ -75,8 +76,8 @@ as unknown rather than guessed.
   and `housechoretracker_signal-cli-config` isn't worth the re-linking risk
   for a cosmetic rename. Old path/volumes kept as a rollback point — see §3
   new item below.
-- [ ] **Remove the old `/home/signalbot/ProjectHub` directory and the three
-      old `projecthub_*` volumes** (`projecthub_router-data`,
+- [x] ~~**Remove the old `/home/signalbot/ProjectHub` directory and the three
+      old `projecthub_*` volumes**~~ Checked 2026-12-28: already gone from the server (`projecthub_router-data`,
       `projecthub_rental-bot-data`, `projecthub_expense-bot-data`,
       `projecthub_grocery-bot-data`) once the renamed deployment has run
       stably for a few days. Kept for now as a rollback point.
@@ -133,8 +134,9 @@ as unknown rather than guessed.
 - [ ] **`paramiko` is imported by nine files and declared in no
       `requirements.txt`.** Nothing pins it. A root `requirements.txt` for the
       management scripts would fix it.
-- [ ] **`HouseChoreTracker/rental/__init__.py` is a 0-byte package** that
-      nothing imports, containing only `__pycache__` artefacts for
+- [x] ~~**`HouseChoreTracker/rental/__init__.py` is a 0-byte package**~~ Deleted 2026-12-28
+      (confirmed nothing imports it). It was a 0-byte package that
+      nothing imported, containing only `__pycache__` artefacts for
       `scrape_types` and `storage`. Looks like a leftover from rental code that
       once lived in the chore bot. Probably deletable — confirm first.
 - [ ] **`HouseGroceryTracker/image_recognition.py` contains no recognition

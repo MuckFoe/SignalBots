@@ -1,6 +1,6 @@
 # Rental Tracker
 
-Vacation rental tracking bot. Runs as the `rental-bot` container in the **ProjectHub** stack.
+Vacation rental tracking bot. Runs as the `rental-bot` container in the SignalBots stack.
 
 Deploy with the parent compose (one Signal QR, router forwards rental groups here):
 
@@ -9,7 +9,8 @@ cd ..
 docker compose up -d --build
 ```
 
-Standalone dev (no router): `docker compose up` in this folder — use `POST /internal/handle` to test.
+The root `docker-compose.yml` is the only compose file for this bot (spec 009 FR1). To test without
+the router, run `python app.py` locally and `POST /internal/handle`.
 
 Data: `rentals.db` only. Does not touch chore data.
 

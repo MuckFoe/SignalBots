@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-28 – Rental bot cleanup (operator only)
+
+No chat gets a message: nothing a user of a bot can notice changed.
+
+Under the hood:
+- Deleted `HouseRentalTracker/docker-compose.yml`. The root `docker-compose.yml` is the only
+  compose file for the rental bot (spec 009 FR1); the standalone one clashed with it on
+  container name and port, and its volume would have opened an empty `rentals.db`.
+- Deleted the empty `HouseChoreTracker/rental/` package that nothing imported.
+- `TASKS.md`: marked the deploy file list and database backups as done (spec 009 FR4), and the old
+  `projecthub_*` volumes and `/home/signalbot/ProjectHub` as already gone from the server.
+
 ## 2026-12-28 – Rental bot: trips with an open period
 
 ### For the groups
