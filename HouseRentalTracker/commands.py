@@ -9,6 +9,7 @@ import requests
 from bot_registry import load_bot_registry, runtime_bot_id
 from drive_time import format_drive_time
 from poller import Poller
+import action_plan
 import free_text
 import listing_resolver
 import trip_free_text
@@ -955,37 +956,6 @@ def _dispatch_trip_command(storage: Storage, scope_id: str, sender: str, text: s
     return trip_handlers.handle_trip_intent(storage, scope_id, sender, intent, language)
 
 
-_LLM_COMMAND_TEXT = {
-    "overview": {"en": "overview", "de": "übersicht"},
-    "stats": {"en": "stats", "de": "statistik"},
-    "check": {"en": "check", "de": "prüfen"},
-    "websites": {"en": "websites", "de": "webseiten"},
-    "help": {"en": "help", "de": "hilfe"},
-}
-
-
-def _command_from_intent(storage, registry, poller, intent, sender, scope_id, group_id, language):
-    """Spec 012 FR21: run the plain commands the model matched to an unknown message, else None."""
-    if intent.kind != "command":
-        return None
-    replies: list[str] = []
-    for name, ref in intent.commands:
-        if name == "history":
-            row = listing_resolver.resolve_listing(storage, scope_id, ref)
-            if row is None or isinstance(row, listing_resolver.Ambiguous):
-                continue
-            text = f"{'verlauf' if language == 'de' else 'history'} {row['label']}"
-        else:
-            text = _LLM_COMMAND_TEXT[name].get(language, _LLM_COMMAND_TEXT[name]["en"])
-        # The canonical text is matched by an earlier branch, so it never reaches the classifier again.
-        reply = handle_command(storage, registry, poller, text, sender, scope_id, group_id)
-        replies.extend(reply if isinstance(reply, list) else [reply])
-    replies = [r for r in replies if r]
-    if not replies:
-        return None
-    return replies if len(replies) > 1 else replies[0]
-
-
 def handle_command(
     storage: Storage,
     registry: ScraperRegistry,
@@ -1192,28 +1162,24 @@ def handle_command(
             return change_messages
         return _with_usage_tip(storage, scope_id, sender, language, "poll", _text(language, "poll_no_changes"))
 
+    def run_command(text: str):
+        # The canonical command text is matched above, so it never reaches the classifier again.
+        return handle_command(storage, registry, poller, text, sender, scope_id, group_id)
+
+    pending_plan_reply = action_plan.handle_pending(storage, scope_id, sender, command_text, language, run_command)
+    if pending_plan_reply is not None:
+        return pending_plan_reply
+
     trip_reply = _dispatch_trip_command(storage, scope_id, sender, command_text, language)
     if trip_reply is not None:
         return trip_reply
 
-    # --- spec 013: trip intents from free text (one shared classifier call) ----
-    intent = free_text.classify(command_text, language, trip_free_text.build_context(storage, scope_id))
-    if intent.kind in trip_free_text.TRIP_KINDS:
-        trip_reply = trip_free_text.route(storage, scope_id, sender, intent, language)
-        if trip_reply:
-            return trip_reply
-        intent = free_text.CHATTER  # not for the trip feature: no second LLM call
-    command_reply = _command_from_intent(storage, registry, poller, intent, sender, scope_id, group_id, language)
-    if command_reply is not None:
-        return command_reply
-    if intent.kind == "command":
-        intent = free_text.CHATTER  # the model's command could not be run: stay silent
-    # --- spec 012: notes, show-file and questions about tracked listings -------
-    free_reply = listing_questions.handle_free_text(
-        storage, scope_id, sender, command_text, language, date.today(), intent)
-    if free_reply is not None:
-        return free_reply
-    # --- end spec 012 ---------------------------------------------------------
+    # --- spec 012/013: free text becomes a plan of one or more steps ----------
+    plan = free_text.classify_plan(command_text, language, trip_free_text.build_context(storage, scope_id))
+    plan_reply = action_plan.handle(storage, scope_id, sender, command_text, language, plan, run_command)
+    if plan_reply is not None:
+        return plan_reply
+    # --- end plan -------------------------------------------------------------
 
     if is_group:
         return ""  # unknown text in a group is chatter: stay quiet (spec 007 FR13)

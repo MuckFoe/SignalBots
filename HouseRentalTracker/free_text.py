@@ -25,7 +25,7 @@ KINDS: dict[str, str] = {
     "remove_note": "a member removes an earlier note about a listing",
     "show_file": "asks what is known about a listing",
     # a message that means one of the bot's plain commands but is not worded as one
-    "command": "wants one or more of the bot's commands: list one {command, listing_ref} object per request, in order, in the commands list; command is overview (list of listings/trips), stats (own stats), check (look for changes now), websites (supported sites), history (price history of listing_ref) or help",
+    "command": "wants one of the bot's commands: set command to overview (list of listings/trips), stats (own stats), check (look for changes now), websites (supported sites), history (price history of listing_ref) or help",
     # spec 013: trips (a trip is a named holiday with dates, guests and a start address)
     "trip_new": "creates a trip (trip = its name; optional start/end dates, guests, address)",
     "trip_change": "changes a trip (trip = existing name; any of new_name, start+end, guests, address)",
@@ -57,8 +57,8 @@ class Intent:
     guests: int | None = None
     address: str | None = None
     no_trip: bool = False
-    # (command, listing_ref) pairs, in the order the message asks for them (FR21)
-    commands: tuple[tuple[str, str | None], ...] = ()
+    command: str | None = None
+    explicit: bool = False  # matched by a fixed pattern, not interpreted by the model
 
 
 @dataclass(frozen=True)
@@ -67,6 +67,7 @@ class Context:
     trip_names: tuple[str, ...] = ()
     listing_refs: tuple[str, ...] = ()
     question_open: bool = False
+    previous_plan: str | None = None  # a plan the bot proposed and the member now corrects
 
 
 CHATTER = Intent("chatter")
@@ -88,13 +89,13 @@ _SHOW = re.compile(
 def _explicit(message: str) -> Intent | None:
     m = _ADD.match(message)
     if m:
-        return Intent("add_note", m.group("ref").strip(), m.group("note").strip())
+        return Intent("add_note", m.group("ref").strip(), m.group("note").strip(), explicit=True)
     m = _REMOVE.match(message) or _REMOVE_DE.match(message)
     if m:
-        return Intent("remove_note", m.group("ref").strip(), m.group("note").strip())
+        return Intent("remove_note", m.group("ref").strip(), m.group("note").strip(), explicit=True)
     m = _SHOW.match(message)
     if m:
-        return Intent("show_file", m.group("ref").strip())
+        return Intent("show_file", m.group("ref").strip(), explicit=True)
     return None
 
 
@@ -102,22 +103,30 @@ def _messages(message: str, chat_lang: str, context: Context | None = None) -> l
     kinds = "\n".join(f"- {k}: {d}" for k, d in KINDS.items())
     system = (
         "You sort chat messages of a group that tracks holiday rental listings. "
-        "Answer with JSON only: {\"kind\": ..., \"listing_ref\": string or null, \"note\": string or null, \"commands\": list or null}. "
-        "listing_ref is the listing the message names (e.g. \"Haus 3\"), note the remark text for note kinds. "
-        "If the message is not clearly about a listing, answer chatter.\nKinds:\n" + kinds
+        "Answer with JSON only: {\"actions\": [{\"kind\": ..., \"listing_ref\": string or null, \"note\": string or null, "
+        "\"command\": string or null}, ...]}. One entry per request in the message, in the order the message makes them; "
+        "a message may hold any number of requests. listing_ref is the listing the message names (e.g. \"Haus 3\", "
+        "also a misspelt name), note the remark text for note kinds. "
+        "If the message is not clearly about a listing or the bot, answer {\"actions\": [{\"kind\": \"chatter\"}]}.\nKinds:\n" + kinds
     )
     if context is not None:
         system += (
             "\nTrip kinds may add: \"trip\" (one trip name), \"trips\" (list of trip names), \"new_name\", "
             "\"start\" and \"end\" (yyyy-mm-dd), \"guests\" (number), \"address\", \"no_trip\" (true). "
             "Trip names may be written in another language than the chat's: pick the matching name from the "
-            "chat's trips below, exactly as written there. Never invent a trip name that is not listed, "
-            "except for trip_new."
+            "chat's trips below, exactly as written there. For a trip that is not listed, still write the name the "
+            "member used: the bot creates it after asking."
             f"\nThe chat's trips: {json.dumps(list(context.trip_names), ensure_ascii=False)}"
             f"\nThe chat's listings: {json.dumps(list(context.listing_refs), ensure_ascii=False)}"
         )
         if context.question_open:
             system += "\nThe bot just asked which trip the newest listing is for; a reply naming trips or none is trip_answer."
+        if context.previous_plan:
+            system += (
+                "\nThe bot proposed this plan and the member now answers it: "
+                f"{context.previous_plan}\nAnswer with the full corrected list of actions. "
+                "If the message has nothing to do with the plan, answer chatter."
+            )
     return [
         {"role": "system", "content": system},
         {"role": "user", "content": f"Chat language: {chat_lang}\nMessage: {message}"},
@@ -128,23 +137,14 @@ def _opt_str(value: object) -> str | None:
     return value.strip() or None if isinstance(value, str) else None
 
 
-def classify(message: str, chat_lang: str, context: Context | None = None) -> Intent:
-    explicit = _explicit(message or "")
-    if explicit:
-        return explicit
-    client = llm_extract.get_client()
-    if client is None:
-        return CHATTER
-    try:
-        raw = client.complete(_messages(message, chat_lang, context))
-    except Exception:  # noqa: BLE001 - LLM trouble must never break the chat
-        logger.exception("intent classification failed")
-        return CHATTER
-    data = llm_extract._parse_json(raw) if isinstance(raw, str) else None
-    if not data or data.get("kind") not in KINDS:
-        return CHATTER
-    if data["kind"] == "command" and not _commands(data):
-        return CHATTER
+def _intent(data: object) -> Intent | None:
+    """One validated action of the model's answer, or None when it is not valid."""
+    if not isinstance(data, dict) or data.get("kind") not in KINDS:
+        return None
+    command = _opt_str(data.get("command"))
+    command = command.lower() if command else None
+    if data["kind"] == "command" and command not in COMMANDS:
+        return None
     raw_trips = data.get("trips")
     trips = tuple(t.strip() for t in raw_trips if isinstance(t, str) and t.strip()) if isinstance(raw_trips, list) else ()
     guests = data.get("guests")
@@ -154,21 +154,37 @@ def classify(message: str, chat_lang: str, context: Context | None = None) -> In
         start=_opt_str(data.get("start")), end=_opt_str(data.get("end")),
         guests=guests if isinstance(guests, int) and not isinstance(guests, bool) and guests > 0 else None,
         address=_opt_str(data.get("address")), no_trip=data.get("no_trip") is True,
-        commands=_commands(data),
+        command=command if data["kind"] == "command" else None,
     )
 
 
-def _commands(data: dict) -> tuple[tuple[str, str | None], ...]:
-    """The valid read-only commands of a `command` answer; one invalid entry voids all of them."""
-    if data.get("kind") != "command":
-        return ()
-    raw = data.get("commands")
-    if not isinstance(raw, list) and data.get("command"):  # a single bare "command" field
-        raw = [{"command": data.get("command"), "listing_ref": data.get("listing_ref")}]
-    out = []
-    for entry in raw if isinstance(raw, list) else []:
-        name = _opt_str(entry.get("command")) if isinstance(entry, dict) else None
-        if not name or name.lower() not in COMMANDS:
-            return ()
-        out.append((name.lower(), _opt_str(entry.get("listing_ref"))))
-    return tuple(out)
+def _ask_model(message: str, chat_lang: str, context: Context | None) -> list[Intent]:
+    client = llm_extract.get_client()
+    if client is None:
+        return []
+    try:
+        raw = client.complete(_messages(message, chat_lang, context))
+    except Exception:  # noqa: BLE001 - LLM trouble must never break the chat
+        logger.exception("intent classification failed")
+        return []
+    data = llm_extract._parse_json(raw) if isinstance(raw, str) else None
+    if not isinstance(data, dict):
+        return []
+    entries = data["actions"] if isinstance(data.get("actions"), list) else [data]
+    intents = [_intent(e) for e in entries]
+    if not intents or any(i is None for i in intents):  # one invalid entry voids the message
+        return []
+    return [i for i in intents if i.kind != "chatter"]
+
+
+def classify_plan(message: str, chat_lang: str, context: Context | None = None) -> list[Intent]:
+    """All actions the message asks for, in order; [] means chatter (FR3, FR21)."""
+    explicit = _explicit(message or "")
+    if explicit:
+        return [explicit]
+    return _ask_model(message, chat_lang, context)
+
+
+def classify(message: str, chat_lang: str, context: Context | None = None) -> Intent:
+    plan = classify_plan(message, chat_lang, context)
+    return plan[0] if plan else CHATTER

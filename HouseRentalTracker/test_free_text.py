@@ -30,7 +30,7 @@ class ClassifyTests(unittest.TestCase):
     def test_explicit_note_de_without_llm(self):
         llm = self.fake(None)
         i = classify("Notiz Haus 3: Kamin ist kaputt", "de")
-        self.assertEqual(i, Intent("add_note", "Haus 3", "Kamin ist kaputt"))
+        self.assertEqual(i, Intent("add_note", "Haus 3", "Kamin ist kaputt", explicit=True))
         self.assertEqual(llm.calls, 0)
 
     def test_explicit_note_en(self):

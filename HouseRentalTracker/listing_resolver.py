@@ -1,4 +1,5 @@
 """Spec 012 FR8: find which tracked listing a question is about."""
+import difflib
 import re
 from dataclasses import dataclass
 from typing import Any, List, Optional, Union
@@ -48,3 +49,30 @@ def resolve_listing(storage: Any, scope_id: str, listing_ref: Optional[str]) -> 
         if len(found) > 1:
             return Ambiguous(found)
     return Ambiguous(rows)
+
+
+def fuzzy_listing(storage: Any, scope_id: str, listing_ref: Optional[str]) -> Optional[Any]:
+    """The one listing a misspelt reference is clearly closest to, else None (spec 012 FR21).
+
+    Only called after resolve_listing found nothing; the caller asks the member
+    to confirm, so a near match is allowed but a tie is not.
+    """
+    ref = _norm(listing_ref)
+    if len(ref) < 3:
+        return None
+    scored = []
+    for row in storage.list_listings(scope_id):
+        best = 0.0
+        for field in ("label", "title", "location_name"):
+            value = _norm(row[field])
+            if not value:
+                continue
+            best = max(best, difflib.SequenceMatcher(None, ref, value).ratio())
+            best = max(best, max((difflib.SequenceMatcher(None, ref, w).ratio() for w in value.split() if len(w) >= 3), default=0.0))
+        scored.append((best, row))
+    scored.sort(key=lambda t: t[0], reverse=True)
+    if not scored or scored[0][0] < 0.7:
+        return None
+    if len(scored) > 1 and scored[0][0] - scored[1][0] < 0.1:
+        return None
+    return scored[0][1]

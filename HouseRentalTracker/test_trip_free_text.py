@@ -96,13 +96,64 @@ class TripFreeTextTest(unittest.TestCase):
         self.assertIn("Summer", text)
         self.assertIn("trip_assign", text)
 
-    def test_unknown_trip_clarifies_and_changes_nothing(self):
+    # spec 012 FR22
+    def test_unknown_trip_is_created_then_house_added_after_yes(self):
         self.say("trip new Summer")
         self.add_listings(2)
         out = self.say("pack Haus 2 into the winter trip",
                        {"kind": "trip_assign", "listing_ref": "Haus 2", "trips": ["Winter"]})
-        self.assertIn("Summer", out)
+        self.assertIn("create trip \"Winter\"", out)
+        self.assertIn("yes or no", out)
         self.assertEqual(self.members(2), [])
+        self.assertEqual(self.trips(), ["Summer"])
+        out = self.say("yes")
+        self.assertEqual(self.trips(), ["Summer", "Winter"])
+        self.assertEqual(self.members(2), ["Winter"])
+        self.assertIn("Winter", out)
+
+    def test_no_drops_the_plan(self):
+        self.add_listings(2)
+        self.say("pack Haus 2 into the winter trip",
+                 {"kind": "trip_assign", "listing_ref": "Haus 2", "trips": ["Winter"]})
+        self.assertIn("nothing changed", self.say("no"))
+        self.assertEqual(self.trips(), [])
+
+    def test_misspelt_house_is_confirmed_before_use(self):
+        self.say("trip new Summer")
+        self.storage.add_listing(SCOPE, "Villa Sonne", "https://example.com/v", "json_ld", date(2027, 7, 1),
+                                 date(2027, 7, 8), 4, ScrapeResult(available=True, total_price=1.0), None, None)
+        self.storage.add_listing(SCOPE, "Haus Meer", "https://example.com/m", "json_ld", date(2027, 7, 1),
+                                 date(2027, 7, 8), 4, ScrapeResult(available=True, total_price=1.0), None, None)
+        out = self.say("put villa sone in summer",
+                       {"kind": "trip_assign", "listing_ref": "villa sone", "trips": ["Summer"]})
+        self.assertIn("Villa Sonne", out)
+        self.assertEqual(self.members(2), [])
+        self.say("yes")
+        self.assertEqual(self.members(2), ["Summer"])
+        self.assertEqual(self.members(1), [])  # "Haus Meer" untouched
+
+    def test_correction_goes_back_to_the_model(self):
+        self.add_listings(2)
+        self.say("pack Haus 2 into the winter trip",
+                 {"kind": "trip_assign", "listing_ref": "Haus 2", "trips": ["Winter"]})
+        out = self.say("no, Haus 1 and call it Ski",
+                       {"actions": [{"kind": "trip_assign", "listing_ref": "Haus 1", "trips": ["Ski"]}]})
+        self.assertIn("house \"Haus 1\"", out)
+        self.assertIn("\"Ski\"", out)
+        self.assertIn("proposed this plan", self.llm.prompts[-1][0]["content"])
+        self.say("yes")
+        self.assertEqual(self.members(1), ["Ski"])
+        self.assertEqual(self.members(2), [])
+
+    def test_assign_and_note_in_one_message_runs_both_after_yes(self):
+        self.add_listings(2)
+        out = self.say("Haus 2 in den Ski trip and note it has a sauna", {"actions": [
+            {"kind": "trip_assign", "listing_ref": "2", "trips": ["Ski"]},
+            {"kind": "add_note", "listing_ref": "2", "note": "has a sauna"}]})
+        self.assertIn("1. create trip", out)
+        self.assertIn("3. note", out)
+        self.say("yes")
+        self.assertEqual(self.members(2), ["Ski"])
 
     def test_unknown_trip_on_delete_clarifies(self):
         self.say("trip new Summer")
