@@ -96,6 +96,31 @@ class TripFreeTextTest(unittest.TestCase):
         self.assertIn("Summer", text)
         self.assertIn("trip_assign", text)
 
+    # open window: "sometime in 2027, but not May to July"
+    def test_open_window_is_stored_and_shown_in_german(self):
+        self.storage.set_language(SCOPE, "de")
+        self.say("trip new Familie 2027")
+        out = self.say(
+            "datum fuer die trip familie 2027 soll irgendwann sein im jahr 2027 aber nicht mai juni juli",
+            {"kind": "trip_change", "trip": "Familie 2027", "start": "2027-01-01", "end": "2027-12-31",
+             "skip_months": [5, 6, 7]})
+        trip = ts.list_trips(self.conn, SCOPE)[0].trip
+        self.assertEqual((trip.start_date, trip.end_date), (None, None))
+        self.assertEqual((trip.window_start, trip.window_end), (date(2027, 1, 1), date(2027, 12, 31)))
+        self.assertEqual(trip.window_skip, (5, 6, 7))
+        self.assertIn("ohne Mai–Juli", out)
+        self.assertIn("ohne Mai–Juli", self.say("trips", None))
+
+    def test_open_window_on_new_trip_and_exact_dates_replace_it(self):
+        self.say("x", {"kind": "trip_new", "trip": "Autumn", "start": "2027-09-01", "end": "2027-11-30",
+                       "skip_months": [10]})
+        self.assertIn("not October", self.say("trips"))
+        self.say("trip autumn dates 2027-09-05 - 2027-09-12")
+        trip = ts.list_trips(self.conn, SCOPE)[0].trip
+        self.assertEqual(trip.window_skip, ())
+        self.assertIsNone(trip.window_start)
+        self.assertEqual(trip.start_date, date(2027, 9, 5))
+
     # spec 012 FR22
     def test_unknown_trip_is_created_then_house_added_after_yes(self):
         self.say("trip new Summer")

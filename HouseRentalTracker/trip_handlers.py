@@ -120,6 +120,8 @@ def _details(lang: str, trip: ts.Trip) -> str:
     parts = []
     if trip.start_date:
         parts.append(f"{format_date(trip.start_date)} - {format_date(trip.end_date)}")
+    elif trip.window_start:
+        parts.append(ts.window_text(trip, lang))
     if trip.guests:
         parts.append(_t(lang, "guests", n=trip.guests))
     if trip.start_address:
@@ -148,7 +150,7 @@ def _find_listing(storage, scope_id: str, ref: str):
 
 def _create(conn, scope_id, intent: TripCreate, lang, geocode) -> str:
     res = ts.create_trip(conn, scope_id, intent.name, intent.start, intent.end,
-                         intent.guests, intent.address)
+                         intent.guests, intent.address, intent.window)
     if isinstance(res, ts.NameTaken):
         return _t(lang, "name_taken", name=intent.name)
     reply = _t(lang, "created", name=res.name, details=_details(lang, res))
@@ -166,6 +168,8 @@ def _update(conn, scope_id, intent: TripUpdate, lang, geocode) -> str:
         kw["name"] = intent.name
     if intent.start is not None and intent.end is not None:
         kw["dates"] = (intent.start, intent.end)
+    if intent.window:
+        kw["window"] = intent.window
     if intent.guests is not None:
         kw["guests"] = intent.guests
     if intent.address is not None:
@@ -197,7 +201,7 @@ def _list(conn, scope_id, lang) -> str:
     for s in summaries:
         t = s.trip
         dates = (f"{format_date(t.start_date)} - {format_date(t.end_date)}"
-                 if t.start_date else _t(lang, "no_dates"))
+                 if t.start_date else ts.window_text(t, lang) or _t(lang, "no_dates"))
         guests = _t(lang, "guests", n=t.guests) if t.guests else _t(lang, "no_guests")
         lines.append(_t(lang, "list_line", name=t.name, dates=dates, guests=guests,
                         address=t.start_address or _t(lang, "no_address"), n=s.listing_count))

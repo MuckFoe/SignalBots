@@ -57,6 +57,7 @@ class Intent:
     guests: int | None = None
     address: str | None = None
     no_trip: bool = False
+    skip_months: tuple[int, ...] = ()  # months 1-12 an open window leaves out
     command: str | None = None
     explicit: bool = False  # matched by a fixed pattern, not interpreted by the model
 
@@ -112,7 +113,7 @@ def _messages(message: str, chat_lang: str, context: Context | None = None) -> l
     if context is not None:
         system += (
             "\nTrip kinds may add: \"trip\" (one trip name), \"trips\" (list of trip names), \"new_name\", "
-            "\"start\" and \"end\" (yyyy-mm-dd), \"guests\" (number), \"address\", \"no_trip\" (true). "
+            "\"start\" and \"end\" (yyyy-mm-dd; for a vague period like \"sometime in 2027\" the first and last day of it, plus \"skip_months\": the month numbers 1-12 the member rules out, e.g. [5,6,7] for \"not May, June, July\"), \"guests\" (number), \"address\", \"no_trip\" (true). "
             "Trip names may be written in another language than the chat's: pick the matching name from the "
             "chat's trips below, exactly as written there. For a trip that is not listed, still write the name the "
             "member used: the bot creates it after asking."
@@ -161,6 +162,8 @@ def _intent(data: object) -> Intent | None:
         start=_opt_str(data.get("start")), end=_opt_str(data.get("end")),
         guests=guests if isinstance(guests, int) and not isinstance(guests, bool) and guests > 0 else None,
         address=_opt_str(data.get("address")), no_trip=data.get("no_trip") is True,
+        skip_months=tuple(sorted({m for m in (data.get("skip_months") if isinstance(data.get("skip_months"), list) else [])
+                                  if isinstance(m, int) and not isinstance(m, bool) and 1 <= m <= 12})),
         command=command if data["kind"] == "command" else None,
     )
 

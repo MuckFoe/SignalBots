@@ -93,6 +93,11 @@ list, dates, guest count and start address, and alerts say which trip a house is
 
 **Language**
 
+- **FR23** WHEN a chat member gives a trip a vague period ("sometime in 2027, but
+  not May, June or July") THE SYSTEM SHALL store it as the trip's open window
+  (a range and the months left out), show it wherever the trip's dates are shown,
+  and not use it for checks (only exact dates are checked, FR15). Exact dates
+  set later replace the window. Free text only; there is no short command.
 - **FR20** THE SYSTEM SHALL understand trip requests as German or English free
   text, and also as short commands, and SHALL reply in the chat's language.
 
@@ -230,6 +235,12 @@ Decisions from the plan's open questions, and where the build differs:
   *Clear on doubt*).
 - Not yet done: the live check of the free-text phrasings (FR1, FR3, FR7, FR10,
   FR20) with the Mac mini model, by hand before release.
+
+- FR23 open window: columns `window_start`, `window_end`, `window_skip`
+  (comma list of month numbers) on `trips`, added by `ensure_schema`. The
+  classifier gives `start`/`end` plus `skip_months`; `trip_free_text` turns that
+  into `window=(start, end, months)`. The watcher still reads only
+  `start_date`/`end_date`; searching inside a window belongs to spec 011.
 
 ## Open questions
 

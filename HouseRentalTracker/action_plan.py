@@ -106,7 +106,8 @@ def _load(storage, scope_id, sender):
         _clear(storage, scope_id, sender)
         return None
     data = json.loads(row[0])
-    steps = [Intent(**{**d, "trips": tuple(d.get("trips") or ())}) for d in data["steps"]]
+    steps = [Intent(**{**d, "trips": tuple(d.get("trips") or ()),
+                                 "skip_months": tuple(d.get("skip_months") or ())}) for d in data["steps"]]
     return data["text"], steps
 
 

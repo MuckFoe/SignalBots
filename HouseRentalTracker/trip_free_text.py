@@ -69,6 +69,9 @@ def to_trip_intent(storage, scope_id: str, intent: free_text.Intent):
         start, end = _date(intent.start), _date(intent.end)
         if start is False or end is False or (start is None) != (end is None) or (start and end < start):
             return tp.Clarify("dates")
+        if intent.skip_months and start:
+            return tp.TripCreate(name=intent.trip, guests=intent.guests, address=intent.address,
+                                 window=(start, end, intent.skip_months))
         return tp.TripCreate(name=intent.trip, start=start, end=end, guests=intent.guests, address=intent.address)
     if kind in ("trip_change", "trip_delete"):
         trip = _trip(storage, scope_id, intent.trip)
@@ -81,6 +84,9 @@ def to_trip_intent(storage, scope_id: str, intent: free_text.Intent):
             return tp.Clarify("dates")
         if not (intent.new_name or start or intent.guests or intent.address):
             return tp.Clarify("unknown", [])
+        if intent.skip_months and start:
+            return tp.TripUpdate(trip=trip, name=intent.new_name, guests=intent.guests, address=intent.address,
+                                 window=(start, end, intent.skip_months))
         return tp.TripUpdate(trip=trip, name=intent.new_name, start=start, end=end,
                              guests=intent.guests, address=intent.address)
     if kind == "trip_move":

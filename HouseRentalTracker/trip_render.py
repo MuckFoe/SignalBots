@@ -35,7 +35,7 @@ def _dates(trip, language: str) -> str:
         return f"{trip.start_date.isoformat()} – {trip.end_date.isoformat()}"
     if trip.start_date or trip.end_date:
         return (trip.start_date or trip.end_date).isoformat()
-    return _t(language, "no_dates")
+    return trip_store.window_text(trip, language) or _t(language, "no_dates")
 
 
 def render_list(storage, scope_id: str, language: str, trip=None) -> str:

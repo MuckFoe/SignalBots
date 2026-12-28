@@ -19,6 +19,7 @@ class TripCreate:
     end: date | None = None
     guests: int | None = None
     address: str | None = None
+    window: tuple | None = None  # (start, end, skipped months), an open period
 
 
 @dataclass
@@ -29,6 +30,7 @@ class TripUpdate:
     end: date | None = None
     guests: int | None = None
     address: str | None = None
+    window: tuple | None = None  # (start, end, skipped months), an open period
 
 
 @dataclass

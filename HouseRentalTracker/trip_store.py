@@ -28,6 +28,10 @@ class Trip:
     start_geo: Optional[str]
     ended_notified: Optional[date]
     created_at: str
+    # open window: "sometime between these dates, but not in these months"; never checked by the watcher
+    window_start: Optional[date] = None
+    window_end: Optional[date] = None
+    window_skip: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -70,6 +74,8 @@ def _trip(row: sqlite3.Row) -> Trip:
         guests=row["guests"], start_address=row["start_address"],
         start_geo=row["start_geo"], ended_notified=_pd(row["ended_notified"]),
         created_at=row["created_at"],
+        window_start=_pd(row["window_start"]), window_end=_pd(row["window_end"]),
+        window_skip=tuple(int(x) for x in (row["window_skip"] or "").split(",") if x),
     )
 
 
@@ -130,12 +136,16 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    have = {r[1] for r in conn.execute("PRAGMA table_info(trips)")}
+    for col in ("window_start", "window_end", "window_skip"):
+        if col not in have:
+            conn.execute(f"ALTER TABLE trips ADD COLUMN {col} TEXT")
     conn.commit()
 
 
 def create_trip(conn, scope_id: str, name: str, start: Optional[date] = None,
                 end: Optional[date] = None, guests: Optional[int] = None,
-                address: Optional[str] = None):
+                address: Optional[str] = None, window=None):
     if (start is None) != (end is None):
         raise ValueError("start and end dates are both set or both empty")
     name = " ".join(name.split())
@@ -148,12 +158,48 @@ def create_trip(conn, scope_id: str, name: str, start: Optional[date] = None,
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
         (scope_id, name, key, _d(start), _d(end), guests, address),
     )
+    if window:
+        _set_window(conn, scope_id, cur.lastrowid, window)
     conn.commit()
     return _get(conn, scope_id, cur.lastrowid)
 
 
+def _set_window(conn, scope_id: str, trip_id: int, window) -> None:
+    """window is (start, end, skipped month numbers); the exact dates are cleared by the caller."""
+    start, end, skip = window
+    conn.execute("UPDATE trips SET window_start = ?, window_end = ?, window_skip = ? WHERE id = ? AND scope_id = ?",
+                 (_d(start), _d(end), ",".join(str(m) for m in sorted(set(skip))), trip_id, scope_id))
+
+
+_MONTHS = {
+    "en": ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+           "October", "November", "December"],
+    "de": ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
+           "Oktober", "November", "Dezember"],
+}
+
+
+def window_text(trip: Trip, lang: str) -> str:
+    """"2027-01-01 – 2027-12-31, not May–July"; empty when the trip has no open window."""
+    if not (trip.window_start and trip.window_end):
+        return ""
+    names = _MONTHS.get(lang, _MONTHS["en"])
+    runs, run = [], []
+    for m in sorted(set(trip.window_skip)):
+        if run and m == run[-1] + 1:
+            run.append(m)
+        else:
+            run = [m]
+            runs.append(run)
+    parts = [names[r[0] - 1] if len(r) == 1 else f"{names[r[0] - 1]}–{names[r[-1] - 1]}" for r in runs]
+    text = f"{trip.window_start.isoformat()} – {trip.window_end.isoformat()}"
+    if parts:
+        text += (", ohne " if lang == "de" else ", not ") + ", ".join(parts)
+    return text
+
+
 def update_trip(conn, scope_id: str, trip_id: int, *, name=_UNSET, dates=_UNSET,
-                guests=_UNSET, address=_UNSET):
+                guests=_UNSET, address=_UNSET, window=_UNSET):
     """dates is (start, end) or None to clear. Returns the Trip, NameTaken, or None if unknown."""
     trip = _get(conn, scope_id, trip_id)
     if trip is None:
@@ -173,12 +219,19 @@ def update_trip(conn, scope_id: str, trip_id: int, *, name=_UNSET, dates=_UNSET,
             raise ValueError("start and end dates are both set or both empty")
         sets += ["start_date = ?", "end_date = ?", "ended_notified = NULL"]
         params += [_d(start), _d(end)]
+        if start is not None:  # exact dates replace an open window
+            sets += ["window_start = NULL", "window_end = NULL", "window_skip = NULL"]
     if guests is not _UNSET:
         sets.append("guests = ?")
         params.append(guests)
     if address is not _UNSET:
         sets += ["start_address = ?", "start_geo = NULL"]
         params.append(address)
+    if window is not _UNSET and window:  # an open window replaces exact dates
+        conn.execute("UPDATE trips SET start_date = NULL, end_date = NULL, ended_notified = NULL "
+                     "WHERE id = ? AND scope_id = ?", (trip_id, scope_id))
+        _set_window(conn, scope_id, trip_id, window)
+        conn.commit()
     if sets:
         conn.execute(f"UPDATE trips SET {', '.join(sets)} WHERE id = ? AND scope_id = ?",
                      (*params, trip_id, scope_id))

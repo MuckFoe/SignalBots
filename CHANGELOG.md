@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-28 – Rental bot: trips with an open period
+
+### For the groups
+
+Only the rental bot changed; chore and expense chats get no message.
+
+```rentals-de
+📢 Neu beim Ferienhaus-Bot: Reisen mit ungefährem Zeitraum
+
+🗓️ Wenn ihr das Datum noch nicht kennt, schreib es einfach so: „Datum für die Reise Familie 2027 soll irgendwann im Jahr 2027 sein, aber nicht Mai, Juni, Juli“. Der Bot merkt sich den Zeitraum und zeigt ihn in der Reiseliste („2027-01-01 – 2027-12-31, ohne Mai–Juli“).
+
+ℹ️ Beobachtet werden Häuser weiterhin nur für feste Daten. Sobald ihr ein genaues Datum nennt („trip Familie 2027 dates 2027-09-05 - 2027-09-12“), ersetzt es den ungefähren Zeitraum.
+```
+
+```rentals-en
+📢 New in the rental bot: trips with a rough period
+
+🗓️ If you don't know the dates yet, just say so: "the dates for the Familie 2027 trip should be sometime in 2027, but not May, June, July". The bot remembers the period and shows it in the trip list ("2027-01-01 – 2027-12-31, not May–July").
+
+ℹ️ Houses are still only watched for exact dates. As soon as you give exact dates ("trip Familie 2027 dates 2027-09-05 - 2027-09-12"), they replace the rough period.
+```
+
+### Under the hood
+
+- Spec 013 FR23. `trips.window_start/window_end/window_skip` (added in
+  `ensure_schema`), `trip_store.window_text`, `skip_months` in the classifier
+  (`free_text.py`), `window` on `TripCreate`/`TripUpdate`. The watcher ignores
+  it. Tests in `test_trip_free_text.py`. Not yet tried with the live model.
+
 ## 2026-12-28 – Rental bot: unclear messages are matched to a command
 
 ### For the groups
