@@ -91,8 +91,19 @@ page says apart from what the bot added.
   listing, help) THE SYSTEM SHALL let the local LLM match it and run that
   command as if it had been typed. WHEN the message asks for several, THE SYSTEM
   SHALL run them all in the order asked and answer each in turn; one invalid
-  entry voids the whole message. No command that changes data is ever picked
-  this way; an unsure or invalid match stays chatter.
+  entry voids the whole message. The model never picks a command that changes
+  data (remove, add, admin); an unsure or invalid match stays chatter.
+- **FR22** WHEN a message asks for several things, or for a write that needs
+  another step first (putting a house into a trip that does not exist yet),
+  THE SYSTEM SHALL turn it into an ordered plan (the missing trip is created
+  first) and run the steps in order, stopping at the first step it cannot
+  resolve.
+- **FR23** WHEN the model's reading needed interpretation (a house name matched
+  fuzzily, a trip name matched fuzzily or created, or more than one write in the
+  plan), THE SYSTEM SHALL list the steps and ask yes or no before changing
+  anything. A "no" drops the plan; any other reply about the plan goes back to
+  the model as a correction and the corrected plan is asked again. A plan
+  nobody replies to for an hour is dropped. A single exact request runs at once.
 
 ## Non-functional requirements
 
@@ -204,6 +215,15 @@ the trip's start address stays Munich.
 watching at the moment?" and the model answers command overview, then the
 overview is sent. Given the model answers command "remove", then nothing is
 sent.
+
+**FR22** Given trip "Summer" only, when someone writes "put house 2 into the
+winter trip", then the bot lists "1. create trip Winter, 2. put house 2 into
+Winter" and after "yes" both are done.
+
+**FR23** Given houses "Villa Sonne" and "Haus Meer", when someone writes "put
+villa sone in summer", then the bot asks whether it means "Villa Sonne" and
+changes nothing until "yes". Given "no, house 1 and call it Ski", the model
+revises the plan and the bot asks again.
 
 ## Open questions
 
