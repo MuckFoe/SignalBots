@@ -21,8 +21,8 @@
 2. **Decide go or no-go** by task 3: at least 27 of 30 clear answers, no refusal,
    and a known wording for a booked stay. `matched` in `results.csv` only knows
    two wordings, so count by reading the texts, not that column.
-3. **Check HomeToGo** (3 stays of one real rental). Open: it needs a link from
-   the user. Its API has not been tried since the bot was written.
+3. ~~Check HomeToGo~~ Done 2026-12-28, see "HomeToGo check" below. Still open:
+   one "not free" answer from HomeToGo, for task 9.
 4. Save the shortened page texts as fixtures, write the result here, tick task 3.
 5. On go, continue with wave 4 (tasks 4–7).
 
@@ -44,6 +44,26 @@
   |---|---|
   | "Deine Daten sind verfügbar", then "Der aktuelle Preis beträgt 9.984 €." | free, total price |
   | "An diesem Tag ist in der Unterkunft kein Check-in möglich. …" | not free; seen for 14–28 and 15–29 August 2027. Unclear whether booked or no arrival day |
+
+## HomeToGo check (2026-12-28)
+
+Casamundo rental `950127ede8c77b30` (link from the user), 14 nights, 8 persons,
+`/booking/checkout/availabilityCheck/<id>?arrival=…&duration=14&persons=8&_format=json`,
+7 seconds between calls:
+
+| Arrival | HTTP | `isAvailable` | `ppnEur` |
+|---|---|---|---|
+| 2027-08-07 | 200 | true | 364 |
+| 2027-08-14 | 200 | true | 374 |
+| 2027-08-21 | 200 | true | 386 |
+
+- Clear answers, no refusal, no rate limit. The API still works as the bot uses it.
+- `priceDetails` answers `price_not_available` (`hasErrors: true`) for these
+  dates. The price must come from `ppnEur` in the availability answer (times
+  nights); the total on the site (5.228 €) includes fees. Task 9 should not rely
+  on `priceDetails`.
+- Not seen: a "not free" answer. None of the three stays was booked. Look for one
+  on other dates before task 9.
 
 ## Decisions by the user
 
