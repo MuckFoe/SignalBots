@@ -146,6 +146,24 @@ class TripFreeTextTest(unittest.TestCase):
         self.say("take house 1 out of skiing", {"kind": "trip_unassign", "listing_ref": "house 1", "trip": "Skiing"})
         self.assertEqual(self.members(1), [])
 
+    def test_move(self):
+        self.say("trip new Skiing")
+        self.say("trip new Summer")
+        self.add_listings(1)
+        self.say("trip add 1 skiing")
+        self.say("move house 1 from skiing to summer",
+                 {"kind": "trip_move", "listing_ref": "house 1", "trip": "Skiing", "trips": ["Summer"]})
+        self.assertEqual(self.members(1), ["Summer"])
+
+    def test_move_with_unknown_target_changes_nothing(self):
+        self.say("trip new Skiing")
+        self.add_listings(1)
+        self.say("trip add 1 skiing")
+        out = self.say("move house 1 to the beach",
+                       {"kind": "trip_move", "listing_ref": "house 1", "trips": ["Beach"]})
+        self.assertTrue(out)
+        self.assertEqual(self.members(1), ["Skiing"])
+
     def test_ambiguous_listing_clarifies(self):
         self.say("trip new Skiing")
         self.add_listings(2)

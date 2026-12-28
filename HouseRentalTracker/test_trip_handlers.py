@@ -8,7 +8,7 @@ from datetime import date
 import trip_handlers as th
 import trip_store as ts
 from storage import Storage
-from trip_parse import (Clarify, TripAnswer, TripAssign, TripCreate, TripDelete,
+from trip_parse import (Clarify, TripAnswer, TripAssign, TripCreate, TripDelete, TripMove,
                         TripUnassign, TripUpdate, TripsList)
 
 
@@ -172,6 +172,64 @@ class HandlersTest(unittest.TestCase):
         self.h(TripUnassign("1", "Summer"))
         self.assertEqual([t.id for t in ts.trips_of(self.conn, self.S, lid)], [a.id])
         self.assertEqual(len(self.storage.list_listings(self.S)), 1)
+
+    def _names(self, lid):
+        return sorted(t.name for t in ts.trips_of(self.conn, self.S, lid))
+
+    def test_move_named_source(self):
+        a, b = self.trip("Skiing"), self.trip("Summer")
+        lid = self.listing("A")
+        ts.add_to_trips(self.conn, self.S, lid, [a.id])
+        r = self.h(TripMove("1", "Skiing", "Summer"))
+        self.assertEqual(self._names(lid), ["Summer"])
+        self.assertIn("Skiing", r)
+        self.assertIn("Summer", r)
+        self.assertEqual(len(self.storage.list_listings(self.S)), 1)
+
+    def test_move_german_reply(self):
+        a, b = self.trip("Skifahren"), self.trip("Sommer")
+        lid = self.listing("A")
+        ts.add_to_trips(self.conn, self.S, lid, [a.id])
+        r = self.h(TripMove("1", "Skifahren", "Sommer"), lang="de")
+        self.assertIn("verschoben", r)
+
+    def test_move_infers_the_only_source(self):
+        a, b = self.trip("Skiing"), self.trip("Summer")
+        lid = self.listing("A")
+        ts.add_to_trips(self.conn, self.S, lid, [a.id])
+        self.h(TripMove("1", None, "Summer"))
+        self.assertEqual(self._names(lid), ["Summer"])
+
+    def test_move_without_source_in_several_trips_changes_nothing(self):
+        a, b, c = self.trip("Skiing"), self.trip("Summer"), self.trip("Autumn")
+        lid = self.listing("A")
+        ts.add_to_trips(self.conn, self.S, lid, [a.id, c.id])
+        r = self.h(TripMove("1", None, "Summer"))
+        self.assertEqual(self._names(lid), ["Autumn", "Skiing"])
+        self.assertIn("Skiing", r)
+        self.assertIn("Autumn", r)
+
+    def test_move_of_a_house_in_no_trip_just_adds(self):
+        self.trip("Summer")
+        lid = self.listing("A")
+        self.h(TripMove("1", None, "Summer"))
+        self.assertEqual(self._names(lid), ["Summer"])
+
+    def test_move_from_a_trip_it_is_not_in_changes_nothing(self):
+        a, b = self.trip("Skiing"), self.trip("Summer")
+        lid = self.listing("A")
+        r = self.h(TripMove("1", "Skiing", "Summer"))
+        self.assertEqual(self._names(lid), [])
+        self.assertIn("Skiing", r)
+
+    def test_move_unknown_trip_or_listing_changes_nothing(self):
+        a = self.trip("Skiing")
+        lid = self.listing("A")
+        ts.add_to_trips(self.conn, self.S, lid, [a.id])
+        self.h(TripMove("1", "Skiing", "Nowhere"))
+        self.h(TripMove("1", "Nowhere", "Skiing"))
+        self.h(TripMove("9", "Skiing", "Skiing"))
+        self.assertEqual(self._names(lid), ["Skiing"])
 
     def test_clarify_changes_nothing(self):
         self.trip("Skiing")

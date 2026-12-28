@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import Callable, Optional
 
 import trip_store as ts
-from trip_parse import (Clarify, TripAssign, TripCreate, TripDelete, TripUnassign,
+from trip_parse import (Clarify, TripAssign, TripCreate, TripDelete, TripMove, TripUnassign,
                         TripUpdate, TripsList)
 from utils import format_date
 
@@ -36,6 +36,9 @@ _TEXTS = {
         "no_address": "current start point",
         "assigned": "House \"{label}\" is now in: {trips}.",
         "unassigned": "House \"{label}\" removed from trip \"{trip}\". It is still tracked.",
+        "moved": "House \"{label}\" moved from trip \"{src}\" to \"{dst}\". It is still tracked.",
+        "not_in_trip": "House \"{label}\" is not in trip \"{trip}\". Nothing changed.",
+        "move_which": "House \"{label}\" is in several trips ({trips}). Say which one it leaves, e.g. \"trip move {ref} {first} to {dst}\". Nothing changed.",
         "unknown_listing": "I do not know house \"{ref}\". Nothing changed.",
         "clarify": "I am not sure which one you mean, so I changed nothing. Known: {cands}. Please say it again with the exact name.",
         "clarify_empty": "I am not sure what you mean, so I changed nothing. Please say it again.",
@@ -65,6 +68,9 @@ _TEXTS = {
         "no_address": "aktueller Startpunkt",
         "assigned": "Unterkunft \"{label}\" ist jetzt in: {trips}.",
         "unassigned": "Unterkunft \"{label}\" aus Reise \"{trip}\" entfernt. Sie wird weiter beobachtet.",
+        "moved": "Unterkunft \"{label}\" von Reise \"{src}\" nach \"{dst}\" verschoben. Sie wird weiter beobachtet.",
+        "not_in_trip": "Unterkunft \"{label}\" ist nicht in Reise \"{trip}\". Nichts geändert.",
+        "move_which": "Unterkunft \"{label}\" ist in mehreren Reisen ({trips}). Sag, aus welcher sie raus soll, z. B. \"trip verschieben {ref} {first} nach {dst}\". Nichts geändert.",
         "unknown_listing": "Ich kenne die Unterkunft \"{ref}\" nicht. Nichts geändert.",
         "clarify": "Ich bin nicht sicher, was du meinst, daher habe ich nichts geändert. Bekannt: {cands}. Bitte nenne den genauen Namen.",
         "clarify_empty": "Ich bin nicht sicher, was du meinst, daher habe ich nichts geändert. Bitte sag es nochmal.",
@@ -223,6 +229,31 @@ def _unassign(storage, conn, scope_id, intent: TripUnassign, lang) -> str:
     return _t(lang, "unassigned", label=row["label"], trip=t.name)
 
 
+def _move(storage, conn, scope_id, intent: TripMove, lang) -> str:
+    row = _find_listing(storage, scope_id, intent.listing)
+    if row is None:
+        return _t(lang, "unknown_listing", ref=intent.listing)
+    dst = ts.resolve_trip(conn, scope_id, intent.target)
+    if not isinstance(dst, ts.Trip):
+        return _unknown_trip(conn, scope_id, lang, intent.target)
+    if intent.source is not None:
+        src = ts.resolve_trip(conn, scope_id, intent.source)
+        if not isinstance(src, ts.Trip):
+            return _unknown_trip(conn, scope_id, lang, intent.source)
+    else:
+        current = [t for t in ts.trips_of(conn, scope_id, row["id"]) if t.id != dst.id]
+        if len(current) > 1:
+            return _t(lang, "move_which", label=row["label"], trips=", ".join(t.name for t in current),
+                      ref=intent.listing, first=current[0].name, dst=dst.name)
+        if not current:  # in no trip, or only in the target: it just ends up in the target
+            ts.add_to_trips(conn, scope_id, row["id"], [dst.id])
+            return _t(lang, "assigned", label=row["label"], trips=dst.name)
+        src = current[0]
+    if not ts.move_between(conn, scope_id, row["id"], src.id, dst.id):
+        return _t(lang, "not_in_trip", label=row["label"], trip=src.name)
+    return _t(lang, "moved", label=row["label"], src=src.name, dst=dst.name)
+
+
 def _clarify(intent: Clarify, lang) -> str:
     if intent.reason == "dates":
         return _t(lang, "dates_clarify")
@@ -250,6 +281,8 @@ def handle_trip_intent(storage, scope_id: str, sender: str, intent, lang: str,
             return _assign(storage, conn, scope_id, intent, lang)
         if isinstance(intent, TripUnassign):
             return _unassign(storage, conn, scope_id, intent, lang)
+        if isinstance(intent, TripMove):
+            return _move(storage, conn, scope_id, intent, lang)
         return ""
     finally:
         conn.close()

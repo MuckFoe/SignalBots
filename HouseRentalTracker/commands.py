@@ -906,6 +906,7 @@ _TRIP_HELP = {
         "- trip new <name> [14.-21.2.] [4 guests] [from <address>]\n"
         "- trips · list <trip>\n"
         "- trip add <n> <trip> · trip remove <n> <trip>\n"
+        "- trip move <n> <from> to <to>\n"
         "- trip <name> rename|dates|guests|start <value>\n"
         "- trip delete <name>"
     ),
@@ -914,6 +915,7 @@ _TRIP_HELP = {
         "- trip neu <Name> [14.-21.2.] [4 Gäste] [ab <Adresse>]\n"
         "- trips · liste <Trip>\n"
         "- trip zuordnen <n> <Trip> · trip entfernen <n> <Trip>\n"
+        "- trip verschieben <n> <von> nach <nach>\n"
         "- trip <Name> umbenennen|datum|gäste|start <Wert>\n"
         "- trip löschen <Name>"
     ),

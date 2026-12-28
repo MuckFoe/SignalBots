@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-12-28 – Rental bot: move a house between trips
+
+### For the groups
+
+Only the rental bot changed; chore and expense chats get no message.
+
+```rentals-de
+📢 Neu beim Ferienhaus-Bot: Haus in einen anderen Trip verschieben
+
+🧳 Ein Haus, das schon in einem Trip ist, verschiebst du in einem Schritt: „trip verschieben 3 Skifahren nach Sommer“. Es kommt aus Skifahren heraus und in Sommer hinein, andere Trips des Hauses bleiben, und es wird weiter beobachtet. Ist das Haus nur in einem Trip, reicht „trip verschieben 3 Sommer“. Oder frei: „verschiebe Haus 3 von Skifahren in den Sommertrip“.
+
+Ist das Haus in mehreren Trips und du nennst nicht, aus welchem, fragt der Bot nach und ändert nichts.
+```
+
+```rentals-en
+📢 New in the holiday rental bot: move a house to another trip
+
+🧳 A house that is already in a trip can be moved in one step: "trip move 3 Skiing to Summer". It leaves Skiing and joins Summer, the house's other trips stay, and it is still watched. If the house is in just one trip, "trip move 3 Summer" is enough. Or in plain words: "move house 3 from skiing to the summer trip".
+
+If the house is in several trips and you don't say which one it leaves, the bot asks and changes nothing.
+```
+
+### Under the hood
+
+- Spec 013 FR22. `trip_parse.TripMove`, `trip_store.move_between` (one
+  transaction; false and no change when the house is not in the source trip),
+  `trip_handlers._move`, classifier kind `trip_move` (same single LLM call), a
+  line in the trip part of `help`.
+- Spec 013 updated. The live check of the free-text phrasing with the Mac mini
+  model is still owed, now also for "move house 3 from skiing to summer".
+
 ## 2026-12-28 – Rental bot: ask about a house, add notes, trips
 
 ### For the groups

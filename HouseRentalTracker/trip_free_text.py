@@ -83,6 +83,18 @@ def to_trip_intent(storage, scope_id: str, intent: free_text.Intent):
             return tp.Clarify("unknown", [])
         return tp.TripUpdate(trip=trip, name=intent.new_name, start=start, end=end,
                              guests=intent.guests, address=intent.address)
+    if kind == "trip_move":
+        listing = _listing(storage, scope_id, intent.listing_ref)
+        if isinstance(listing, tp.Clarify):
+            return listing
+        if len(intent.trips) != 1:
+            return tp.Clarify("unknown", [])
+        target = _trip(storage, scope_id, intent.trips[0])
+        source = _trip(storage, scope_id, intent.trip) if intent.trip else None
+        for p in (target, source):
+            if isinstance(p, tp.Clarify):
+                return p
+        return tp.TripMove(listing=listing, source=source, target=target)
     if kind in ("trip_assign", "trip_unassign"):
         listing = _listing(storage, scope_id, intent.listing_ref)
         if isinstance(listing, tp.Clarify):

@@ -82,6 +82,15 @@ list, dates, guest count and start address, and alerts say which trip a house is
   answers of spec 012 (FR18–FR19 there). Otherwise the start point used today
   stays.
 
+**Moving a house**
+
+- **FR22** WHEN a member asks to move a tracked house from one trip to another
+  THE SYSTEM SHALL take it out of the first and put it into the second in one
+  step, leave its other trips alone, and keep it tracked. WHEN no trip to
+  leave is named, THE SYSTEM SHALL use the one trip the house is in; WHEN the
+  house is in several, or is not in the named trip, or a name is unknown, it
+  SHALL ask or say so and change nothing.
+
 **Language**
 
 - **FR20** THE SYSTEM SHALL understand trip requests as German or English free
@@ -185,6 +194,13 @@ Sommertrip", then house 3 is in "Summer" and the reply is in English.
 count 6, when the check runs, then it is checked for 6 guests. Given "Summer"
 has no guest count, house 2 in Summer is checked for its own count.
 
+**FR22** Given house 1 is in "Skiing" and "Autumn", when someone writes
+"trip move 1 Skiing to Summer", then house 1 is in "Summer" and "Autumn", no
+longer in "Skiing", and still tracked. Given the same house, "trip move 1
+Summer" changes nothing and names "Skiing" and "Autumn". Given house 2 is only
+in "Skiing", "trip move 2 Summer" moves it. "Move house 1 from skiing to summer"
+as free text does the same.
+
 ## As built (2026-12-28)
 
 Decisions from the plan's open questions, and where the build differs:
@@ -196,7 +212,9 @@ Decisions from the plan's open questions, and where the build differs:
   again.
 - Short commands: `trip new <name> [14.-21.2.] [4 guests] [from <address>]`,
   `trips`, `list <trip>`, `trip add <n> <trip>[, <trip>]`, `trip remove <n>
-  <trip>`, `trip <name> rename|dates|guests|start <value>`, `start address for
+  <trip>`, `trip move <n> <from> to <to>` (or `-> `; `trip move <n> <to>` when
+  the house is in one trip; German `trip verschieben <n> <von> nach <nach>`),
+  `trip <name> rename|dates|guests|start <value>`, `start address for
   <trip>: <place>`, `trip delete <name>` (German forms too). `for <trip> <link>`
   names the trip when adding. `list <name>` in a chat with trips and no such
   trip answers "unknown trip".

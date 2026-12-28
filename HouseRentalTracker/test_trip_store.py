@@ -154,6 +154,34 @@ class TripStoreTest(unittest.TestCase):
         ts.clear_pending_delete(self.conn, self.A)
         self.assertIsNone(ts.get_pending_delete(self.conn, self.A))
 
+    def test_move_between_leaves_other_trips_alone(self):
+        a = ts.create_trip(self.conn, self.A, "Ski")
+        b = ts.create_trip(self.conn, self.A, "Summer")
+        c = ts.create_trip(self.conn, self.A, "Autumn")
+        lid = _listing(self.conn, self.A, "H1")
+        ts.add_to_trips(self.conn, self.A, lid, [a.id, c.id])
+        self.assertTrue(ts.move_between(self.conn, self.A, lid, a.id, b.id))
+        self.assertEqual(sorted(t.name for t in ts.trips_of(self.conn, self.A, lid)), ["Autumn", "Summer"])
+
+    def test_move_between_needs_membership_and_same_chat(self):
+        a = ts.create_trip(self.conn, self.A, "Ski")
+        b = ts.create_trip(self.conn, self.A, "Summer")
+        lid = _listing(self.conn, self.A, "H1")
+        self.assertFalse(ts.move_between(self.conn, self.A, lid, a.id, b.id))   # not in the source
+        self.assertEqual(ts.trips_of(self.conn, self.A, lid), [])
+        ts.add_to_trips(self.conn, self.A, lid, [a.id])
+        self.assertFalse(ts.move_between(self.conn, self.B, lid, a.id, b.id))   # other chat
+        self.assertFalse(ts.move_between(self.conn, self.A, lid, a.id, 9999))   # unknown target
+        self.assertEqual([t.id for t in ts.trips_of(self.conn, self.A, lid)], [a.id])
+
+    def test_move_between_when_already_in_target(self):
+        a = ts.create_trip(self.conn, self.A, "Ski")
+        b = ts.create_trip(self.conn, self.A, "Summer")
+        lid = _listing(self.conn, self.A, "H1")
+        ts.add_to_trips(self.conn, self.A, lid, [a.id, b.id])
+        self.assertTrue(ts.move_between(self.conn, self.A, lid, a.id, b.id))
+        self.assertEqual([t.id for t in ts.trips_of(self.conn, self.A, lid)], [b.id])
+
 
 if __name__ == "__main__":
     unittest.main()

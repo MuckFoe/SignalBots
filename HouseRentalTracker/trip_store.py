@@ -235,6 +235,24 @@ def remove_from_trip(conn, scope_id: str, listing_id: int, trip_id: int) -> None
     conn.commit()
 
 
+def move_between(conn, scope_id: str, listing_id: int, from_id: int, to_id: int) -> bool:
+    """Take a listing out of one trip and put it into another, in one transaction.
+    False (and nothing changed) when the listing is not in the source trip, or
+    the listing or either trip is not this chat's. The listing's other trips stay."""
+    if not _own_listing(conn, scope_id, listing_id) or _get(conn, scope_id, to_id) is None:
+        return False
+    if conn.execute("SELECT 1 FROM trip_listings WHERE scope_id = ? AND trip_id = ? AND listing_id = ?",
+                    (scope_id, from_id, listing_id)).fetchone() is None:
+        return False
+    with conn:
+        conn.execute("INSERT OR IGNORE INTO trip_listings (scope_id, trip_id, listing_id) VALUES (?, ?, ?)",
+                     (scope_id, to_id, listing_id))
+        if from_id != to_id:
+            conn.execute("DELETE FROM trip_listings WHERE scope_id = ? AND trip_id = ? AND listing_id = ?",
+                         (scope_id, from_id, listing_id))
+    return True
+
+
 def trips_of(conn, scope_id: str, listing_id: int) -> list:
     rows = conn.execute(
         "SELECT t.* FROM trips t JOIN trip_listings l ON l.trip_id = t.id "

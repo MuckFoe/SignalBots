@@ -31,6 +31,7 @@ KINDS: dict[str, str] = {
     "trip_show": "asks which trips exist (trip null) or for the listings of one trip (trip = name)",
     "trip_assign": "puts a listing into one or more trips (listing_ref, trips)",
     "trip_unassign": "takes a listing out of a trip (listing_ref, trip)",
+    "trip_move": "moves a listing from one trip to another (listing_ref, trip = the trip it leaves or null, trips = [the trip it joins])",
     "trip_answer": "answers the bot's question which trip a new listing is for (trips, or no_trip true)",
 }
 

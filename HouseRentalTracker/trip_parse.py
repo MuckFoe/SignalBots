@@ -59,6 +59,14 @@ class TripUnassign:
 
 
 @dataclass
+class TripMove:
+    """A listing leaves one trip and joins another; source None: the one trip it is in."""
+    listing: str
+    source: str | None
+    target: str
+
+
+@dataclass
 class TripAnswer:
     trips: list[str] | None = None  # None: "no trip"
 
@@ -79,6 +87,8 @@ _ADDRESS_FOR_RE = re.compile(
 _DELETE_RE = re.compile(r"trip\s+(?:delete|l[öo]e?schen)\s+(.+)", re.I | re.S)
 _ADD_RE = re.compile(r"trip\s+(?:add|hinzuf[üu]gen|zuordnen)\s+(\S+)\s+(.+)", re.I | re.S)
 _REMOVE_RE = re.compile(r"trip\s+(?:remove|entfernen)\s+(\S+)\s+(.+)", re.I | re.S)
+_MOVE_RE = re.compile(r"trip\s+(?:move|verschieben)\s+(\S+)\s+(.+)", re.I | re.S)
+_MOVE_SEP_RE = re.compile(r"\s+(?:to|nach)\s+|\s*(?:->|\u2192)\s*", re.I)
 _LIST_RE = re.compile(r"(?:list|liste)\s+(.+)", re.I | re.S)
 _UPDATE_RE = re.compile(r"trip\s+(.+?)\s+(rename|umbenennen|dates?|datum|guests?|g[aä]ste|start)\s+(.+)", re.I | re.S)
 
@@ -181,6 +191,25 @@ def parse_trip_command(text, trip_names, listing_refs, today=None):
         if len(resolved) != 1:
             return Clarify("ambiguous", resolved)
         return TripUnassign(listing=ref, trip=resolved[0])
+
+    m = _MOVE_RE.fullmatch(text)
+    if m:
+        ref = m.group(1)
+        if ref not in refs:
+            return Clarify("listing", sorted(refs))
+        rest = m.group(2).strip()
+        # Names may hold "to" or "nach", so try every separator as the split point.
+        for sep in _MOVE_SEP_RE.finditer(rest):
+            src, dst = _resolve(rest[: sep.start()], trip_names), _resolve(rest[sep.end():], trip_names)
+            if isinstance(src, Clarify) or isinstance(dst, Clarify):
+                continue
+            if src == dst:
+                return Clarify("ambiguous", [src])
+            return TripMove(listing=ref, source=src, target=dst)
+        if _MOVE_SEP_RE.search(rest):
+            return Clarify("unknown", list(trip_names))
+        dst = _resolve(rest, trip_names)
+        return dst if isinstance(dst, Clarify) else TripMove(listing=ref, source=None, target=dst)
 
     m = _UPDATE_RE.fullmatch(text)
     if m:

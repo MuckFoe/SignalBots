@@ -3,7 +3,7 @@ from datetime import date
 
 from trip_parse import (
     Clarify, TripAssign, TripCreate, TripDelete, TripList, TripsList,
-    TripUnassign, TripUpdate, parse_trip_command,
+    TripMove, TripUnassign, TripUpdate, parse_trip_command,
 )
 from utils import parse_date_range
 
@@ -132,3 +132,24 @@ class ClarifyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MoveTests(unittest.TestCase):
+    def test_move_between_two_trips(self):
+        self.assertEqual(p("trip move 1 Skiing to Summer"), TripMove(listing="1", source="Skiing", target="Summer"))
+        self.assertEqual(p("trip verschieben 2 skiing nach summer"), TripMove(listing="2", source="Skiing", target="Summer"))
+        self.assertEqual(p("trip move 3 Skiing -> Summer Break"), TripMove(listing="3", source="Skiing", target="Summer Break"))
+        self.assertEqual(p("trip move 3 Skiing \u2192 Summer"), TripMove(listing="3", source="Skiing", target="Summer"))
+
+    def test_move_with_only_a_target(self):
+        self.assertEqual(p("trip move 1 Summer"), TripMove(listing="1", source=None, target="Summer"))
+        self.assertEqual(p("trip move 1 Summer Break"), TripMove(listing="1", source=None, target="Summer Break"))
+
+    def test_move_unknown_trip_or_listing_clarifies(self):
+        self.assertIsInstance(p("trip move 1 Skiing to Nowhere"), Clarify)
+        self.assertIsInstance(p("trip move 1 Nowhere"), Clarify)
+        r = p("trip move 9 Skiing to Summer")
+        self.assertEqual((r.reason, r.candidates), ("listing", ["1", "2", "3"]))
+
+    def test_move_same_trip_is_clarified(self):
+        self.assertIsInstance(p("trip move 1 Skiing to Skiing"), Clarify)

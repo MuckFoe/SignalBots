@@ -122,6 +122,28 @@ class TripCommandsTest(unittest.TestCase):
         out = self.say("trip zuordnen 1 ski")
         self.assertIn("Ski", out)
 
+    def test_move_between_trips(self):
+        self.say("trip new Skiing", "en")
+        self.say("trip new Summer")
+        self.add_listing()
+        self.say("trip add 1 skiing")
+        out = self.say("trip move 1 skiing to summer")
+        lid = self.storage.list_listings(SCOPE)[0]["id"]
+        self.assertEqual([t.name for t in ts.trips_of(self.conn, SCOPE, lid)], ["Summer"])
+        self.assertIn("moved", out)
+        self.assertEqual(len(self.storage.list_listings(SCOPE)), 1)
+
+    def test_german_move(self):
+        self.say("neue Reise Ski", "de")
+        self.say("neue Reise Sommer")
+        self.add_listing()
+        self.say("trip zuordnen 1 ski")
+        self.assertIn("verschoben", self.say("trip verschieben 1 ski nach sommer"))
+
+    def test_help_mentions_move_once_there_are_trips(self):
+        self.say("trip new Skiing", "en")
+        self.assertIn("trip move", self.say("help"))
+
     def test_clarify_reply(self):
         self.say("trip new Skiing", "en")
         self.assertTrue(self.say("trip delete beach"))
