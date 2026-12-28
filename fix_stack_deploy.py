@@ -18,10 +18,6 @@ def main() -> None:
 
     steps = [
         (
-            "legacy_down",
-            SU + "'cd /home/signalbot/HouseChoreTracker 2>/dev/null && docker compose down || true'",
-        ),
-        (
             "remove_conflicts",
             SU + "'docker rm -f signal-api chore-bot bot-router rental-bot 2>/dev/null || true'",
         ),

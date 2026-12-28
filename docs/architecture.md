@@ -113,26 +113,23 @@ No shared package exists. By content hash:
 `deploy_stack.py` (SSH via paramiko; credentials from `ssh_config.py`):
 
 1. Connect to the host from `.env`.
-2. SFTP-upload a **hand-maintained file allowlist** — `PROJECTS` (lines 10-81)
-   plus `ROOT_FILES` = `docker-compose.yml`, `README.md`, `.env.example` — to
-   `REMOTE_ROOT` (`/home/signalbot/ProjectHub`).
-3. Ensure remote `.env` exists: copy from the legacy path
-   `/home/signalbot/HouseChoreTracker/.env`, else from `.env.example`, then
-   append six keys if missing (lines 121-139).
-4. Back up **`chores.db` only** into the volume via a throwaway alpine
-   container.
-5. `docker compose down` the legacy stack, then `docker rm -f` all six
-   containers.
-6. `docker compose build && docker compose up -d`.
-7. Print `docker ps` and curl `/health` on all five bots.
+2. SFTP-upload every bot directory in `PROJECTS` whole (minus tests, caches,
+   `.env` files and databases) plus `ROOT_FILES` = `docker-compose.yml`,
+   `README.md`, `.env.example` to `REMOTE_ROOT` (`/home/signalbot/bots`).
+   Uploads never delete: a file removed from the repo stays on the VM until
+   removed by hand.
+3. Ensure the remote `.env` exists (else copy `.env.example`), then append the
+   required keys if missing and generate `WHATSAPP_API_KEY` on first deploy.
+4. Back up every database (`DATABASES`) in one throwaway alpine container, then
+   keep the 10 newest timestamped backups of each (`KEEP_BACKUPS`); hand-named
+   backups are kept. A failed backup stops the deploy.
+5. `docker compose build` while the old containers keep running, then
+   `docker compose up -d --remove-orphans` (retried once after `docker rm -f`
+   of stale containers).
+6. Print `docker ps` and curl `/health` on all four bots.
 
-`python deploy_stack.py verify` re-runs step 7 plus log tails — read-only, no
-teardown.
-
-**The upload allowlist has drifted.** No subproject `.env.example` is uploaded,
-and HouseChoreTracker's README, CLAUDE.md, four test files, `proxmox_setup.sh`
-and its four SSH scripts are not deployed. A new module added to a bot will
-silently not ship.
+`python deploy_stack.py verify` re-runs step 6 plus log tails — read-only, no
+teardown. `python deploy_stack.py files` lists locally what would be uploaded.
 
 ### Other scripts
 

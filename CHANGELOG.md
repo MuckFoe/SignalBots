@@ -11,6 +11,10 @@ Under the hood:
   before anything is pruned. Tested on the VM against throwaway volumes.
 - Removed the leftover `HouseRentalTracker/docker-compose.yml` and `HouseChoreTracker/rental/`
   from `/home/signalbot/bots` on the VM (deploys upload but never delete).
+- Deleted `/home/signalbot/HouseChoreTracker` on the VM, an unused June copy of the chore bot.
+  `deploy_stack.py` no longer falls back to its `.env`; `restart_server.py` now restarts the live
+  stack in `/home/signalbot/bots`, and `fix_stack_deploy.py` lost its step for the old folder.
+  `docs/architecture.md` describes the current deploy.
 
 ## 2026-12-28 – Rental bot cleanup (operator only)
 

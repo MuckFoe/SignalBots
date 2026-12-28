@@ -1,14 +1,14 @@
-"""Check and restart existing HouseChoreTracker stack on the server. No deploy/upload."""
+"""Check and restart the existing bot stack on the server. No deploy/upload."""
 
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from ssh_config import HOST, PASSWORD, SU, USER  # noqa: E402
+from ssh_config import HOST, PASSWORD, REMOTE_ROOT, SU, USER  # noqa: E402
 
 import paramiko
-COMPOSE_DIR = "/home/signalbot/HouseChoreTracker"
+COMPOSE_DIR = REMOTE_ROOT
 
 
 def run(ssh: paramiko.SSHClient, command: str, timeout: int = 180) -> tuple[int, str, str]:

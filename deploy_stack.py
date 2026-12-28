@@ -128,11 +128,7 @@ def backup_command(stamp: str) -> str:
 
 def ensure_env(ssh: paramiko.SSHClient) -> None:
     env_path = f"{REMOTE_ROOT}/.env"
-    legacy_env = "/home/signalbot/HouseChoreTracker/.env"
-    run(
-        ssh,
-        f"test -f {env_path} || (test -f {legacy_env} && cp {legacy_env} {env_path} || cp {REMOTE_ROOT}/.env.example {env_path} 2>/dev/null || true)",
-    )
+    run(ssh, f"test -f {env_path} || cp {REMOTE_ROOT}/.env.example {env_path} 2>/dev/null || true")
     for key, value in [
         ("CHORE_BOT_URL", "http://chore-bot:5000"),
         ("RENTAL_BOT_URL", "http://rental-bot:5001"),
