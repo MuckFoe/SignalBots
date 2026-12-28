@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import llm_extract
 
@@ -25,6 +25,8 @@ KINDS: dict[str, str] = {
     "remove_note": "a member removes an earlier note about a listing",
     "show_file": "asks what is known about one named listing (asking what is tracked overall is command overview)",
     # a message that means one of the bot's plain commands but is not worded as one
+    # spec 013 FR10: a link in the message means a new listing to track (the link is read from the text, not the model)
+    "add_listing": "asks the bot to track a new listing whose link is in the message (trips = the trips it is for, if named)",
     "command": "wants one of the bot's commands: set command to overview (list of listings/trips), stats (own stats), check (look for changes now), websites (supported sites), history (price history of listing_ref) or help",
     # spec 013: trips (a trip is a named holiday with dates, guests and a start address)
     "trip_new": "creates a trip (trip = its name; optional start/end dates, guests, address)",
@@ -59,6 +61,7 @@ class Intent:
     no_trip: bool = False
     skip_months: tuple[int, ...] = ()  # months 1-12 an open window leaves out
     command: str | None = None
+    url: str | None = None  # add_listing: the link as the member wrote it
     explicit: bool = False  # matched by a fixed pattern, not interpreted by the model
 
 
@@ -168,6 +171,28 @@ def _intent(data: object) -> Intent | None:
     )
 
 
+_URL = re.compile(r"(?:https?://|www\.)[^\s<>\"]+", re.I)
+
+
+def _with_urls(message: str, intents: list[Intent]) -> list[Intent] | None:
+    """Give each add_listing the next link of the message text, in order (never the model's copy).
+
+    A put-into-trip whose house is a link is an add too (the model's usual slip).
+    None when an add has no link left: the message is then void."""
+    urls = [u.rstrip(".,;:!?)") for u in _URL.findall(message or "")]
+    out: list[Intent] = []
+    for it in intents:
+        if it.kind == "trip_assign" and it.listing_ref and _URL.match(it.listing_ref) and urls:
+            it = replace(it, kind="add_listing", listing_ref=None)
+        if it.kind == "add_listing":
+            if not urls:
+                return None
+            names = it.trips or ((it.trip,) if it.trip else ())
+            it = replace(it, url=urls.pop(0), trips=names, trip=None, listing_ref=None)
+        out.append(it)
+    return out
+
+
 def _ask_model(message: str, chat_lang: str, context: Context | None) -> list[Intent]:
     client = llm_extract.get_client()
     if client is None:
@@ -183,6 +208,9 @@ def _ask_model(message: str, chat_lang: str, context: Context | None) -> list[In
     entries = data["actions"] if isinstance(data.get("actions"), list) else [data]
     intents = [_intent(e) for e in entries]
     if not intents or any(i is None for i in intents):  # one invalid entry voids the message
+        return []
+    intents = _with_urls(message, intents)
+    if intents is None:
         return []
     return [i for i in intents if i.kind != "chatter"]
 

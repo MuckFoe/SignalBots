@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-28 – Rental bot: a link in any sentence starts tracking
+
+### For the groups
+
+Only the rental bot changed; chore and expense chats get no message.
+
+```rentals-de
+🔧 Ferienhaus-Bot: Häuser per Link in eigenen Worten hinzufügen
+
+🔗 Du kannst jetzt einfach schreiben „tracke folgendes Haus für Familie 2027 <Link>“ (oder ähnlich). Der Bot fängt dann an, das Haus hinzuzufügen, fragt wie gewohnt nach Name und Daten und legt es am Ende in die genannte Reise.
+
+Bisher klappte das nur mit „für <Reise> <Link>“ oder „add <Link>“; bei anderen Formulierungen hat der Bot den Link für einen Hausnamen gehalten und nachgefragt.
+```
+
+```rentals-en
+🔧 Rental bot: add houses by link in your own words
+
+🔗 You can now just write "track this house for the summer trip <link>" (or similar). The bot starts adding the house, asks for a name and dates as usual, and puts it into the trip you named.
+
+Before, this only worked as "for <trip> <link>" or "add <link>"; other wordings made the bot take the link for a house name and ask again.
+```
+
+### Under the hood
+
+- Spec 013 FR10. New classifier kind `add_listing` in `free_text.py`; the link is taken from the
+  message text (`_with_urls`), never from the model's copy, and a `trip_assign` whose house is a
+  link becomes `add_listing`. `action_plan` runs it as `add für <trips> <link>`, so it goes through
+  the same add flow; an unknown trip gets a create step and a confirmation first. Tests in
+  `test_trip_add_flow.py` (`FreeTextAddTest`).
+
 ## 2026-12-28 – Deploy prunes old database backups (operator only)
 
 No chat gets a message: nothing a user of a bot can notice changed.

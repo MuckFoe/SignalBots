@@ -147,3 +147,60 @@ class AddFlowTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+FEWO = ("https://www.fewo-direkt.de/ferienwohnung-ferienhaus/p6110469?chkin=2027-04-04&chkout=2027-04-17"
+        "&adults=8&expediaPropertyId=78070655&containsVideo=false")
+
+
+class FreeTextAddTest(unittest.TestCase):
+    """Spec 013 FR10: a link in free text, worded any way, starts the add with its trip."""
+
+    say = AddFlowTest.say
+    trip = AddFlowTest.trip
+
+    def setUp(self):
+        AddFlowTest.setUp(self)
+        import llm_extract
+        self.addCleanup(llm_extract.set_client, None)
+        self.llm_extract = llm_extract
+
+    def model_says(self, *actions):
+        import json
+
+        class Fake:
+            def complete(self, messages):
+                return json.dumps({"actions": list(actions)})
+        self.llm_extract.set_client(Fake())
+
+    def pending_trip_ids(self):
+        th._ensure_names_table(self.conn)
+        row = self.conn.execute("SELECT trip_ids FROM pending_add_trips WHERE scope_id = ?", (SCOPE,)).fetchone()
+        return row[0] if row else None
+
+    def check_started(self, reply, trip):
+        pending = self.storage.get_pending_listing_add(SCOPE, ANNA)
+        self.assertIsNotNone(pending, reply)
+        self.assertIn("p6110469", pending["url"])
+        self.assertIn("fewo-direkt.de", pending["url"])
+        self.assertEqual(self.pending_trip_ids(), str(trip.id))
+
+    def test_add_listing_kind_uses_link_from_text(self):
+        t = self.trip("2027-Familie")
+        # the model mangles the link: the bot must take it from the message instead
+        self.model_says({"kind": "add_listing", "listing_ref": "https://broken", "trips": ["2027-Familie"]})
+        reply = self.say(f"tracke folgendes haus fuer familie 2027. {FEWO}")
+        self.check_started(reply, t)
+
+    def test_assign_with_link_as_house_becomes_add(self):
+        t = self.trip("2027-Familie")
+        self.model_says({"kind": "trip_assign", "listing_ref": FEWO, "trips": ["2027-Familie"]})
+        reply = self.say(f"tracke folgendes haus fuer familie 2027. {FEWO}")
+        self.assertNotIn("nicht sicher", reply)
+        self.check_started(reply, t)
+
+    def test_add_listing_without_link_is_chatter(self):
+        self.trip("Skiing")
+        self.model_says({"kind": "add_listing", "trips": ["Skiing"]})
+        self.say("track the nice house for skiing")
+        self.assertIsNone(self.storage.get_pending_listing_add(SCOPE, ANNA))

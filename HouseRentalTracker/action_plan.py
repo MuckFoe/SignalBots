@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta
 from typing import Callable, Optional
 
 import free_text
+from utils import hostname
 import listing_questions
 import listing_render
 import listing_resolver
@@ -25,7 +26,7 @@ import trip_handlers
 import trip_store as ts
 from free_text import Intent
 
-WRITES = frozenset({"add_note", "change_note", "remove_note", "trip_new", "trip_change", "trip_delete",
+WRITES = frozenset({"add_listing", "add_note", "change_note", "remove_note", "trip_new", "trip_change", "trip_delete",
                     "trip_assign", "trip_unassign", "trip_move"})
 STALE = timedelta(hours=1)
 
@@ -50,6 +51,8 @@ _T = {
         "trip_move": "move house \"{ref}\" from trip \"{trip}\" to \"{dst}\"",
         "trip_show": "show the trips",
         "trip_answer": "note the trip for the new house",
+        "add_listing": "track the house at {host}{in_trips}",
+        "in_trips": " for trip {trips}",
     },
     "de": {
         "ask": "Ich habe das verstanden:\n{lines}\nSoll ich das tun? Antworte mit ja oder nein, oder sag mir, was ich ändern soll.",
@@ -71,6 +74,8 @@ _T = {
         "trip_move": "Haus \"{ref}\" von Reise \"{trip}\" nach \"{dst}\" verschieben",
         "trip_show": "die Reisen zeigen",
         "trip_answer": "die Reise für das neue Haus merken",
+        "add_listing": "das Haus auf {host} beobachten{in_trips}",
+        "in_trips": " für die Reise {trips}",
     },
 }
 
@@ -164,6 +169,8 @@ def build(storage, scope_id: str, intents: list[Intent]) -> tuple[list[Intent], 
             if it.trip:
                 known.setdefault(ts.name_key(it.trip), it.trip)
             steps.append(it)
+        elif it.kind == "add_listing":
+            steps.append(replace(it, trips=tuple(trip(n, True) for n in it.trips)))
         elif it.kind == "trip_assign":
             ref = house(it.listing_ref)
             names = list(it.trips) or ([it.trip] if it.trip else [])
@@ -196,7 +203,9 @@ def describe(steps: list[Intent], lang: str, original: Optional[list[Intent]] = 
     for n, s in enumerate(steps, start=1):
         data = dict(ref=s.listing_ref or "?", note=s.note or "", trip=s.trip or "", dst=(s.trips or ("",))[0],
                     trips=", ".join(f"\"{t}\"" for t in s.trips), cmd=s.command or "",
-                    new=tx["new_trip"] if original is not None and _auto(s, original) else "")
+                    new=tx["new_trip"] if original is not None and _auto(s, original) else "",
+                    host=hostname(s.url) if s.url else "?")
+        data["in_trips"] = tx["in_trips"].format(**data) if s.trips else ""
         key = ("history" if s.command == "history" else "command") if s.kind == "command" else s.kind
         lines.append(f"{n}. {tx[key].format(**data)}")
     return tx["ask"].format(lines="\n".join(lines))
@@ -224,6 +233,10 @@ def execute(storage, scope_id: str, sender: str, steps: list[Intent], text: str,
                        "check": ("check", "prüfen"), "websites": ("websites", "webseiten"),
                        "help": ("help", "hilfe")}[s.command][lang == "de"]
             replies += _flat(run_command(cmd))
+        elif s.kind == "add_listing":
+            # the same path as a typed "add für <trips> <link>" (spec 013 FR9/FR10)
+            trips = f"für {', '.join(s.trips)} " if s.trips else ""
+            replies += _flat(run_command(f"add {trips}{s.url}"))
         elif s.kind in free_text.TRIP_KINDS and s.kind not in ("trip_answer", "trip_show"):
             parsed = trip_free_text.to_trip_intent(storage, scope_id, s)
             if parsed is None:

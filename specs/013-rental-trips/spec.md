@@ -47,6 +47,11 @@ list, dates, guest count and start address, and alerts say which trip a house is
   trips it is for. "None" or no answer leaves it as *no trip*.
 - **FR10** WHEN a listing is added together with a trip name ("track this for
   the skiing trip") THE SYSTEM SHALL put it into that trip without asking.
+  Any wording counts, as long as the message holds the link: the local LLM
+  only says it is an add and for which trips; the link itself is always taken
+  from the message text, and a message that names a link as the house of a
+  "put into trip" request is treated as this add. Without a link nothing is
+  added.
 - **FR11** WHEN this feature is first deployed THE SYSTEM SHALL keep every
   listing that is already tracked as *no trip* and ask no questions about them.
 - **FR12** WHEN a chat has no trips THE SYSTEM SHALL behave exactly as before
@@ -159,7 +164,10 @@ with no trip named, then the listing is tracked and the bot asks which trip it
 is for. Given no answer, the listing is *no trip*.
 
 **FR10** Given trip "Skiing", when someone writes "track this for skiing
-<link>", then the listing is tracked in "Skiing" and the bot asks nothing.
+<link>", then the listing is tracked in "Skiing" and the bot asks nothing. Given trip "2027-Familie", when someone writes
+"tracke folgendes haus fuer familie 2027. <link>", then the bot starts adding
+that link (asking for a name and dates as usual) and puts it into
+"2027-Familie" at the end.
 
 **FR11** Given a chat tracking four listings before the deploy, when the
 feature is deployed, then all four are *no trip* and the chat gets no question.
