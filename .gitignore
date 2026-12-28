@@ -29,6 +29,7 @@ venv/
 *.key
 id_rsa*
 known_hosts
+secrets/
 
 # OS / editor noise
 .DS_Store

@@ -22,12 +22,32 @@ _YES = {"yes", "y", "ja", "j", "ok", "okay"}
 _NO = {"no", "n", "nein", "cancel", "abbrechen", "stop"}
 
 JOB_NAMES = {
-    "en": {"chores": "the chore bot", "rentals": "the rental watcher", "expenses": "expense splitting"},
-    "de": {"chores": "Haushalts-Bot", "rentals": "Ferienunterkunft-Beobachtung", "expenses": "Kosten teilen"},
+    "en": {
+        "chores": "the chore bot",
+        "rentals": "the rental watcher",
+        "expenses": "expense splitting",
+        "marstallwache": "MarstallwacheBot",
+    },
+    "de": {
+        "chores": "Haushalts-Bot",
+        "rentals": "Ferienunterkunft-Beobachtung",
+        "expenses": "Kosten teilen",
+        "marstallwache": "MarstallwacheBot",
+    },
 }
+# The festival bot's job id is its keyword (spec 010), so its texts say "festival" and
+# "MarstallwacheBot", never the id. It is offered in direct chats only.
 JOB_WORDS = {
-    "en": {"chores": "chores – household tasks and cleaning schedule", "rentals": "rentals – watch holiday rentals"},
-    "de": {"chores": "haushalt – Aufgaben und Putzplan", "rentals": "ferien – Ferienunterkünfte beobachten"},
+    "en": {
+        "chores": "chores – household tasks and cleaning schedule",
+        "rentals": "rentals – watch holiday rentals",
+        "marstallwache": "festival – MarstallwacheBot: shifts at the festival",
+    },
+    "de": {
+        "chores": "haushalt – Aufgaben und Putzplan",
+        "rentals": "ferien – Ferienunterkünfte beobachten",
+        "marstallwache": "festival – MarstallwacheBot: Schichten beim Fest",
+    },
 }
 
 TEXT = {

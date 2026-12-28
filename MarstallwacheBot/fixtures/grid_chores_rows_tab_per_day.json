@@ -1,0 +1,268 @@
+{
+  "values": {
+    "Samstag": [
+      [
+        "Samstag, 10.07.2027",
+        "",
+        "",
+        ""
+      ],
+      [
+        "Aufgabe",
+        "14:00-16:00",
+        "16:00-18:00",
+        "22:00-02:00"
+      ],
+      [
+        "Tor",
+        "Anna Müller, Ben",
+        "Clara / Emil",
+        "Emil und Finn"
+      ],
+      [
+        "Schranke",
+        "Clara",
+        "Anna Müller",
+        ""
+      ],
+      [
+        "Tribüne",
+        "Opa Heinz, Dana",
+        "Ben",
+        ""
+      ]
+    ],
+    "Sonntag": [
+      [
+        "Sonntag, 11.07.2027",
+        "",
+        ""
+      ],
+      [
+        "Aufgabe",
+        "10:00-12:00",
+        "12:00-14:00"
+      ],
+      [
+        "Tor",
+        "Anna Müller",
+        "Finn"
+      ],
+      [
+        "Schranke",
+        "Ben und Dana",
+        "Opa Heinz"
+      ],
+      [
+        "Tribüne",
+        "Clara",
+        "Emil / Anna Müller"
+      ]
+    ]
+  },
+  "layout": {
+    "tabs": [
+      {
+        "tab": "Samstag",
+        "kind": "grid",
+        "chores_on": "rows",
+        "header_index": 1,
+        "label_index": 2,
+        "tab_date": "10.07.2027"
+      },
+      {
+        "tab": "Sonntag",
+        "kind": "grid",
+        "chores_on": "rows",
+        "header_index": 1,
+        "label_index": 2,
+        "tab_date": "11.07.2027"
+      }
+    ],
+    "year": "2027",
+    "weekday_dates": {}
+  },
+  "shifts": [
+    {
+      "chore": "Tor",
+      "start": "2027-07-10T14:00:00+02:00",
+      "end": "2027-07-10T16:00:00+02:00",
+      "tab": "Samstag",
+      "names": [
+        [
+          "Anna Müller",
+          "'Samstag'!B3"
+        ],
+        [
+          "Ben",
+          "'Samstag'!B3"
+        ]
+      ]
+    },
+    {
+      "chore": "Schranke",
+      "start": "2027-07-10T14:00:00+02:00",
+      "end": "2027-07-10T16:00:00+02:00",
+      "tab": "Samstag",
+      "names": [
+        [
+          "Clara",
+          "'Samstag'!B4"
+        ]
+      ]
+    },
+    {
+      "chore": "Tribüne",
+      "start": "2027-07-10T14:00:00+02:00",
+      "end": "2027-07-10T16:00:00+02:00",
+      "tab": "Samstag",
+      "names": [
+        [
+          "Opa Heinz",
+          "'Samstag'!B5"
+        ],
+        [
+          "Dana",
+          "'Samstag'!B5"
+        ]
+      ]
+    },
+    {
+      "chore": "Tor",
+      "start": "2027-07-10T16:00:00+02:00",
+      "end": "2027-07-10T18:00:00+02:00",
+      "tab": "Samstag",
+      "names": [
+        [
+          "Clara",
+          "'Samstag'!C3"
+        ],
+        [
+          "Emil",
+          "'Samstag'!C3"
+        ]
+      ]
+    },
+    {
+      "chore": "Schranke",
+      "start": "2027-07-10T16:00:00+02:00",
+      "end": "2027-07-10T18:00:00+02:00",
+      "tab": "Samstag",
+      "names": [
+        [
+          "Anna Müller",
+          "'Samstag'!C4"
+        ]
+      ]
+    },
+    {
+      "chore": "Tribüne",
+      "start": "2027-07-10T16:00:00+02:00",
+      "end": "2027-07-10T18:00:00+02:00",
+      "tab": "Samstag",
+      "names": [
+        [
+          "Ben",
+          "'Samstag'!C5"
+        ]
+      ]
+    },
+    {
+      "chore": "Tor",
+      "start": "2027-07-10T22:00:00+02:00",
+      "end": "2027-07-11T02:00:00+02:00",
+      "tab": "Samstag",
+      "names": [
+        [
+          "Emil",
+          "'Samstag'!D3"
+        ],
+        [
+          "Finn",
+          "'Samstag'!D3"
+        ]
+      ]
+    },
+    {
+      "chore": "Tor",
+      "start": "2027-07-11T10:00:00+02:00",
+      "end": "2027-07-11T12:00:00+02:00",
+      "tab": "Sonntag",
+      "names": [
+        [
+          "Anna Müller",
+          "'Sonntag'!B3"
+        ]
+      ]
+    },
+    {
+      "chore": "Schranke",
+      "start": "2027-07-11T10:00:00+02:00",
+      "end": "2027-07-11T12:00:00+02:00",
+      "tab": "Sonntag",
+      "names": [
+        [
+          "Ben",
+          "'Sonntag'!B4"
+        ],
+        [
+          "Dana",
+          "'Sonntag'!B4"
+        ]
+      ]
+    },
+    {
+      "chore": "Tribüne",
+      "start": "2027-07-11T10:00:00+02:00",
+      "end": "2027-07-11T12:00:00+02:00",
+      "tab": "Sonntag",
+      "names": [
+        [
+          "Clara",
+          "'Sonntag'!B5"
+        ]
+      ]
+    },
+    {
+      "chore": "Tor",
+      "start": "2027-07-11T12:00:00+02:00",
+      "end": "2027-07-11T14:00:00+02:00",
+      "tab": "Sonntag",
+      "names": [
+        [
+          "Finn",
+          "'Sonntag'!C3"
+        ]
+      ]
+    },
+    {
+      "chore": "Schranke",
+      "start": "2027-07-11T12:00:00+02:00",
+      "end": "2027-07-11T14:00:00+02:00",
+      "tab": "Sonntag",
+      "names": [
+        [
+          "Opa Heinz",
+          "'Sonntag'!C4"
+        ]
+      ]
+    },
+    {
+      "chore": "Tribüne",
+      "start": "2027-07-11T12:00:00+02:00",
+      "end": "2027-07-11T14:00:00+02:00",
+      "tab": "Sonntag",
+      "names": [
+        [
+          "Emil",
+          "'Sonntag'!C5"
+        ],
+        [
+          "Anna Müller",
+          "'Sonntag'!C5"
+        ]
+      ]
+    }
+  ],
+  "unreadable": []
+}

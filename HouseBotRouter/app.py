@@ -11,7 +11,6 @@ from dotenv import load_dotenv
 from flask import Flask, jsonify, request
 
 from group_router import (
-    PICKABLE_JOBS,
     GroupRouter,
     error_text,
     guess_language,
@@ -19,7 +18,9 @@ from group_router import (
     job_selected_text,
     job_set_ack,
     language_command_for,
+    new_chat_route,
     parse_job_and_language,
+    pickable_jobs,
 )
 from identity import IdentityStore
 import job_switch
@@ -39,6 +40,7 @@ SIGNAL_API_URL = os.getenv("SIGNAL_API_URL", "http://localhost:8080").strip()
 CHORE_BOT_URL = os.getenv("CHORE_BOT_URL", "http://chore-bot:5000").strip()
 RENTAL_BOT_URL = os.getenv("RENTAL_BOT_URL", "http://rental-bot:5001").strip()
 EXPENSE_BOT_URL = os.getenv("EXPENSE_BOT_URL", "http://expense-bot:5002").strip()
+MARSTALLWACHE_BOT_URL = os.getenv("MARSTALLWACHE_BOT_URL", "http://marstallwache-bot:5003").strip()
 WHATSAPP_API_URL = os.getenv("WHATSAPP_API_URL", "http://whatsapp-api:3000").strip()
 WHATSAPP_API_KEY = os.getenv("WHATSAPP_API_KEY", "").strip()
 DATABASE_PATH = os.getenv("DATABASE_PATH", "/data/router.db").strip()
@@ -47,7 +49,7 @@ INCOMING_MAX_AGE_SECONDS = int(os.getenv("INCOMING_MAX_AGE_SECONDS", "300").stri
 if not SIGNAL_BOT_NUMBER:
     raise RuntimeError("SIGNAL_BOT_NUMBER is required in environment variables.")
 
-router = GroupRouter(DATABASE_PATH, CHORE_BOT_URL, RENTAL_BOT_URL, EXPENSE_BOT_URL)
+router = GroupRouter(DATABASE_PATH, CHORE_BOT_URL, RENTAL_BOT_URL, EXPENSE_BOT_URL, MARSTALLWACHE_BOT_URL)
 migration_store = MigrationStore(DATABASE_PATH)
 switch_store = SwitchStore(DATABASE_PATH)
 signal = SignalClient(SIGNAL_API_URL, SIGNAL_BOT_NUMBER)
@@ -334,7 +336,7 @@ def _handle_job_switch(scope_id: str, sender: str, text: str, group_id: Optional
     language = info.get("language") or job_switch.start_language(text)
     if group_id and not info.get("is_admin"):
         return job_switch.text(language, "not_admin")
-    options = [candidate for candidate in PICKABLE_JOBS if candidate != job]
+    options = [candidate for candidate in pickable_jobs(bool(group_id)) if candidate != job]
     if not options:
         return job_switch.text(language, "nothing_else")
     switch_store.start(scope_id, sender, job, language)
@@ -346,7 +348,7 @@ def _continue_job_switch(pending, scope_id: str, sender: str, text: str, group_i
     old_name = job_switch.job_name(language, old_job)
     decision = job_switch.answer(text)
     if pending["new_job"] is None:
-        picked, _ = parse_job_and_language(text)
+        picked, _ = parse_job_and_language(text, pickable_jobs(bool(group_id)))
         if decision is False or picked == old_job:
             switch_store.clear(scope_id)
             return job_switch.text(language, "cancelled", old=old_name)
@@ -456,7 +458,25 @@ def _process_incoming(payload: Optional[Dict[str, Any]]) -> tuple[dict, int]:
                 return jsonify({"status": "processed"}), 200
 
         if job is None:
-            picked, picked_language = parse_job_and_language(incoming_text)
+            route = new_chat_route(incoming_text, bool(incoming_group_id))
+            if route.kind == "keyword":
+                # Spec 010 FR5: the festival bot gets the message as it is and accepts the chat.
+                router.set_job(scope_id, "marstallwache")
+                result = router.forward("marstallwache", scope_id, member, incoming_text, incoming_group_id)
+                _queue_signal_replies(incoming_group_id, sender, result.get("reply", ""))
+                return jsonify({"status": "processed"}), 200
+            picked, picked_language = route.job, route.language
+            if picked == "marstallwache":
+                # Spec 010 FR6/FR30: the language command makes the festival bot greet the chat
+                # and ask for the keyword; that reply replaces job_set_ack.
+                router.set_job(scope_id, picked)
+                language = picked_language or "de"
+                result = router.forward(
+                    picked, scope_id, member, language_command_for(language), incoming_group_id
+                )
+                reply = result.get("reply", "") or job_selected_text(picked, language)
+                _queue_signal_replies(incoming_group_id, sender, reply)
+                return jsonify({"status": "processed"}), 200
             if picked:
                 router.set_job(scope_id, picked)
                 if picked_language:
@@ -472,7 +492,9 @@ def _process_incoming(payload: Optional[Dict[str, Any]]) -> tuple[dict, int]:
                     reply = job_set_ack(picked, guess_language(incoming_text))
                 _queue_signal_replies(incoming_group_id, sender, reply)
                 return jsonify({"status": "processed"}), 200
-            _queue_signal_replies(incoming_group_id, sender, job_picker_text(incoming_text))
+            _queue_signal_replies(
+                incoming_group_id, sender, job_picker_text(incoming_text, bool(incoming_group_id))
+            )
             return jsonify({"status": "processed"}), 200
 
         result = router.forward(

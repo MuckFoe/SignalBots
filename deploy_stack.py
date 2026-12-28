@@ -16,7 +16,14 @@ LOCAL_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # Every bot directory is uploaded whole (spec 009 FR4), so a new module ships without touching this
 # file. Left out: tests, caches, local secrets and databases, and anything a container never needs.
-PROJECTS = ["HouseChoreTracker", "HouseRentalTracker", "HouseBotRouter", "HouseExpenseTracker"]
+# secrets/ (the Google token) is never in this list: the operator copies it to the host once.
+PROJECTS = [
+    "HouseChoreTracker",
+    "HouseRentalTracker",
+    "HouseBotRouter",
+    "HouseExpenseTracker",
+    "MarstallwacheBot",
+]
 SKIP_DIRS = {"__pycache__", ".venv", "venv", ".pytest_cache", ".mypy_cache"}
 SKIP_FILES = {".env", ".DS_Store"}
 
@@ -51,6 +58,7 @@ DATABASES = [
     ("rental-bot-data", "rentals.db"),
     ("router-data", "router.db"),
     ("expense-bot-data", "expenses.db"),
+    ("marstallwache-bot-data", "marstallwache.db"),
 ]
 
 
@@ -85,7 +93,64 @@ def upload_tree(sftp: paramiko.SFTPClient, ssh: paramiko.SSHClient) -> None:
         print(f"uploaded {name}")
 
 
-CONTAINERS = ["signal-api", "whatsapp-api", "bot-router", "chore-bot", "rental-bot", "expense-bot"]
+CONTAINERS = [
+    "signal-api",
+    "whatsapp-api",
+    "bot-router",
+    "chore-bot",
+    "rental-bot",
+    "expense-bot",
+    "marstallwache-bot",
+]
+
+# label -> health URL on the host, checked after a deploy and by verify.
+HEALTH = [
+    ("router", "http://127.0.0.1:5100/health"),
+    ("chore", "http://127.0.0.1:5000/health"),
+    ("rental", "http://127.0.0.1:5001/health"),
+    ("expense", "http://127.0.0.1:5002/health"),
+    ("marstallwache", "http://127.0.0.1:5003/health"),
+]
+
+# Mounted read-only into marstallwache-bot. If it is missing when the container starts, Docker
+# creates an empty directory in its place, so verify tells "file", "directory" and "missing" apart.
+GOOGLE_TOKEN_PATH = f"{REMOTE_ROOT}/secrets/marstallwache-google-token.json"
+
+# Required by MarstallwacheBot with no default; verify only says whether each is set, never the value.
+REQUIRED_KEYS = ["FESTIVAL_SHEET_ID", "OPERATOR_CHAT"]
+
+
+def token_check_command() -> str:
+    path = GOOGLE_TOKEN_PATH
+    return (
+        f"if [ -f {path} ]; then echo 'google token: present ({path})'; "
+        f"elif [ -d {path} ]; then echo 'google token: MISSING - {path} is a directory (Docker made it); '"
+        f"'remove it, copy the token file there, then restart marstallwache-bot'; "
+        f"else echo 'google token: MISSING - copy marstallwache-google-token.json to {path}'; fi"
+    )
+
+
+def required_keys_command() -> str:
+    env_path = f"{REMOTE_ROOT}/.env"
+    return "; ".join(
+        f"if grep -q '^{key}=..*' {env_path} 2>/dev/null; then echo '{key}: set'; "
+        f"else echo '{key}: MISSING in {env_path}'; fi"
+        for key in REQUIRED_KEYS
+    )
+
+
+def verify_commands() -> list[tuple[str, str]]:
+    return (
+        [("containers", SU + '\'docker ps --format "{{.Names}} {{.Status}}"\'')]
+        + [(label, f"curl -s {url}") for label, url in HEALTH]
+        + [
+            ("marstallwache-token", token_check_command()),
+            ("marstallwache-env", required_keys_command()),
+            ("router-logs", SU + "'docker logs bot-router --tail 15'"),
+            ("chore-logs", SU + "'docker logs chore-bot --tail 15'"),
+            ("marstallwache-logs", SU + "'docker logs marstallwache-bot --tail 15'"),
+        ]
+    )
 
 
 def _print_tail(label: str, out: str, err: str, code: int) -> None:
@@ -122,6 +187,13 @@ def ensure_env(ssh: paramiko.SSHClient) -> None:
         ("CHORE_BOT_URL", "http://chore-bot:5000"),
         ("RENTAL_BOT_URL", "http://rental-bot:5001"),
         ("EXPENSE_BOT_URL", "http://expense-bot:5002"),
+        ("MARSTALLWACHE_BOT_URL", "http://marstallwache-bot:5003"),
+        # MarstallwacheBot settings that have a default; FESTIVAL_SHEET_ID and OPERATOR_CHAT are
+        # set by hand (verify reports them).
+        ("FESTIVAL_KEYWORD", "Marstallwache"),
+        ("GOOGLE_TOKEN_FILE", "/secrets/marstallwache-google-token.json"),
+        ("FESTIVAL_TZ", "Europe/Berlin"),
+        ("PLAN_POLL_MINUTES", "10"),
         ("BOT_PORT", "5100"),
         ("DATABASE_PATH", "/data/router.db"),
     ]:
@@ -178,14 +250,11 @@ def main() -> None:
     print("--- containers ---")
     print(ps_out)
 
-    for label, url in [
-        ("router", "http://127.0.0.1:5100/health"),
-        ("chore", "http://127.0.0.1:5000/health"),
-        ("rental", "http://127.0.0.1:5001/health"),
-        ("expense", "http://127.0.0.1:5002/health"),
-    ]:
+    for label, url in HEALTH:
         _, health_out, _ = run(ssh, f"curl -s -o /dev/null -w '%{{http_code}}' {url}")
         print(f"health {label}", health_out.strip())
+    _, token_out, _ = run(ssh, token_check_command())
+    print(token_out.strip())
 
     ssh.close()
 
@@ -199,15 +268,7 @@ if __name__ == "__main__":
         ssh = paramiko.SSHClient()
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         ssh.connect(HOST, username=USER, password=PASSWORD, timeout=20)
-        for label, command in [
-            ("containers", SU + '\'docker ps --format "{{.Names}} {{.Status}}"\''),
-            ("router", "curl -s http://127.0.0.1:5100/health"),
-            ("chore", "curl -s http://127.0.0.1:5000/health"),
-            ("rental", "curl -s http://127.0.0.1:5001/health"),
-            ("expense", "curl -s http://127.0.0.1:5002/health"),
-            ("router-logs", SU + "'docker logs bot-router --tail 15'"),
-            ("chore-logs", SU + "'docker logs chore-bot --tail 15'"),
-        ]:
+        for label, command in verify_commands():
             code, out, err = run(ssh, command)
             print(f"=== {label} (exit {code}) ===")
             print(out.encode("ascii", errors="replace").decode("ascii"))

@@ -2,6 +2,8 @@
 
 **Status:** draft · written 2026-11-24 from the code as it runs today
 (`HouseBotRouter/app.py`, `HouseBotRouter/group_router.py`, `docker-compose.yml`).
+FR14–FR16 added 2026-11-25 for the festival bot (spec 010), from
+`group_router.py`, `app.py` and `job_switch.py` as built.
 
 ## Summary
 
@@ -15,8 +17,16 @@ message there and sends the bot's reply back on the right platform.
 - **Scope** — one chat. `group:<group id>` for a group, `dm:<sender>` for a
   direct chat. WhatsApp ids contain `@` (`…@g.us`, `…@c.us`, `…@lid`); Signal
   ids never do.
-- **Job** — what a chat is for: `chores` or `rentals` (and `expenses`, see
-  *Deprecated*). One job per scope.
+- **Job** — what a chat is for: `chores`, `rentals` or `marstallwache` (the
+  festival bot, MarstallwacheBot, spec 010; direct chats only), and `expenses`,
+  see *Deprecated*. One job per scope. Each bot's address comes from the
+  environment: `CHORE_BOT_URL`, `RENTAL_BOT_URL`, `EXPENSE_BOT_URL`,
+  `MARSTALLWACHE_BOT_URL` (default `http://marstallwache-bot:5003`).
+- **Festival keyword** — `FESTIVAL_KEYWORD` (default `marstallwache`). A text
+  *contains the keyword* when, lower-cased and with all spaces and hyphens
+  removed, it contains the keyword treated the same way. `Marstall-Wache`,
+  `marstall wache` and `MarstallwacheBot` all contain it: the keyword is a soft
+  gate, and the bot's own name passes it.
 - **Bot contract** — the endpoints every bot serves: `GET /health`,
   `POST /internal/scope`, `POST /internal/handle`, plus `POST /internal/migrate`
   and `POST /internal/merge_member` (spec 002).
@@ -35,9 +45,15 @@ message there and sends the bot's reply back on the right platform.
   If none is stored, the router asks each bot in the order chores, rentals,
   expenses whether it already has admins for that scope (`/internal/scope`) and
   takes the first that says yes. Chats set up before the router existed keep
-  working that way.
-- **FR4** — A chat with no job gets the job picker. The picker is shown in one
-  language if the message hints at German or English, otherwise in both.
+  working that way. The festival bot is never asked: every festival chat gets
+  a stored `group_jobs` row when it starts (FR14, FR15), and that row stays
+  after the festival bot deletes its data (spec 010), so the chat still reaches
+  MarstallwacheBot, which then treats it as new.
+- **FR4** — A chat with no job gets the job picker, unless FR14 or FR5
+  applies. The picker is shown in one language if the message hints at German
+  or English, otherwise in both. In direct chats it has one more line, after
+  the other jobs: `festival – MarstallwacheBot: Schichten beim Fest` /
+  `festival – MarstallwacheBot: shifts at the festival` (FR15).
 - **FR5** — A reply naming a job (`chores`/`haushalt`/`aufgaben`/…,
   `rentals`/`ferien`/`urlaub`/…) stores it. A language word with it
   (`haushalt deutsch`, `en chores`) also sets the bot's language in the same
@@ -58,7 +74,7 @@ message there and sends the bot's reply back on the right platform.
   that bot owns the group); the router then sends nothing.
 - **FR11** — A scope that has moved to another platform (spec 002) is ignored.
 - **FR12** — *(built 2026-11-24)* The job picker offers only
-  `chores` and `rentals`. Expense words (`expenses`, `ausgaben`, …) no longer
+  `chores` and `rentals` (in direct chats also the festival bot, FR15). Expense words (`expenses`, `ausgaben`, …) no longer
   pick a job in a new chat. Chats that already have the `expenses` job, stored
   or found by probing, keep being routed to expense-bot.
 - **FR13** — *(built 2026-11-24)* An admin of the chat's
@@ -66,7 +82,29 @@ message there and sends the bot's reply back on the right platform.
   `admin bot wechseln`. The router shows the picker without the current job and
   asks for confirmation (yes/no) before storing the new job. The old bot's data
   for that chat stays where it is but gets no more messages. A non-admin is
-  refused.
+  refused. The jobs offered are the ones that chat could pick (FR12, FR15): in
+  a direct chat that includes the festival bot, in a group it never does. A
+  bot the chat has not used before gets `language …` right away, so it
+  introduces itself.
+- **FR14** — *(built 2026-11-25, spec 010 FR5, FR7)* In a direct chat with no job,
+  a message that contains the festival keyword stores `marstallwache` at once,
+  with no picker and no confirmation, and is forwarded to the festival bot
+  unchanged; the bot's reply goes back to the chat. This is checked before the
+  job words of FR5, so typing the bare keyword takes this route. In a group the
+  keyword does nothing special: the group gets the picker.
+- **FR15** — *(built 2026-11-25, spec 010 FR6)* In a direct chat with no job,
+  a reply naming the festival bot (`festival`, `fest`, `schichten`, `shifts`,
+  `marstall`, …) stores `marstallwache` and forwards `sprache deutsch` or
+  `language en` to the festival bot: the language given with the word
+  (`festival english`), otherwise German. The bot's reply (its greeting and
+  the question for the keyword) is what the chat gets, in place of the usual
+  "selected" message. In a group these words pick nothing; the group gets the
+  picker again. No group can be set to the festival bot, by picking or by
+  switching.
+- **FR16** — *(built 2026-11-25, spec 010 plan)* The job id `marstallwache` is
+  the keyword itself, so no text the router shows contains it: the picker, the
+  "selected" message and the switch menu and confirmations say `festival` and
+  `MarstallwacheBot` only.
 
 ## Acceptance criteria
 
@@ -98,6 +136,17 @@ message there and sends the bot's reply back on the right platform.
   `yes`, and the next message is answered by rental-bot. Sending `list` again
   after switching back to chores shows the old chores. A non-admin gets
   "only admins".
+- **FR14** — "Marstall-Wache" as the first message of a new direct chat is
+  answered by the festival bot, which receives `Marstall-Wache` exactly as
+  typed; the chat's `group_jobs` row is `marstallwache`. The same message in a
+  new group gets the picker.
+- **FR15** — "festival" in a new direct chat gets the festival bot's German
+  greeting, not a router message; "festival english" gets it in English. The
+  direct-chat picker lists `festival`; the group picker does not, and
+  "festival" in a new group gets the picker again. `admin switch bot` in a
+  chore group never offers the festival bot.
+- **FR16** — No picker, "selected", or switch text contains the lower-case
+  word `marstallwache`.
 
 ## Deprecated
 
@@ -118,6 +167,6 @@ None. A chat's job can be changed by an admin (FR13, decided 2026-11-24).
 
 ## Not covered
 
-- What each bot does with a message: specs 003–008.
+- What each bot does with a message: specs 003–008 and 010.
 - Moving a group between platforms and member identity: spec 002.
 - Deployment: spec 009.

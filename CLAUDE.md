@@ -7,7 +7,7 @@ until every chat that uses that bot has been told, in its own language:
 
 1. Add a `## <date> – <title>` entry at the top of `CHANGELOG.md` with a
    ```` ```<bot>-de``` ```` and a ```` ```<bot>-en``` ```` block for **each bot
-   that changed** (`chores`, `rentals`, `expenses`). Write for the people in the
+   that changed** (`chores`, `rentals`, `expenses`, `marstallwache`). Write for the people in the
    chat: what they will notice and what to type, not how it was built. Put the
    technical notes under "Under the hood".
 2. Commit and push.

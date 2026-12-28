@@ -1,6 +1,6 @@
 # 010 – Festival shift reminders
 
-Status: draft · Written 2026-11-25 · All questions answered 2026-11-25
+Status: approved 2026-11-25 · Written 2026-11-25 · All questions answered 2026-11-25
 
 ## Problem / Why
 

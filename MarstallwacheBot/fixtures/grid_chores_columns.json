@@ -1,0 +1,248 @@
+{
+  "values": {
+    "Schichtplan": [
+      [
+        "Marstallwache 2027: Sa 10.07.2027, So 11.07.2027",
+        "",
+        "",
+        ""
+      ],
+      [
+        "Zeit",
+        "Tor",
+        "Schranke",
+        "Tribüne"
+      ],
+      [
+        "Sa 14–16",
+        "Anna Müller, Ben",
+        "Clara",
+        "Opa Heinz / Dana"
+      ],
+      [
+        "Sa 16–18",
+        "Clara und Emil",
+        "Anna Müller",
+        "Ben"
+      ],
+      [
+        "Sa 22–02",
+        "Emil, Finn",
+        "",
+        ""
+      ],
+      [
+        "So 10–12",
+        "Anna Müller",
+        "Ben / Dana",
+        "Clara"
+      ],
+      [
+        "So 12–14",
+        "Finn",
+        "Opa Heinz",
+        "Emil und Anna Müller"
+      ]
+    ]
+  },
+  "layout": {
+    "tabs": [
+      {
+        "tab": "Schichtplan",
+        "kind": "grid",
+        "chores_on": "columns",
+        "header_index": 2,
+        "label_index": 1,
+        "tab_date": null
+      }
+    ],
+    "year": "2027",
+    "weekday_dates": {
+      "Sa": "10.07.2027",
+      "So": "11.07.2027"
+    }
+  },
+  "shifts": [
+    {
+      "chore": "Tor",
+      "start": "2027-07-10T14:00:00+02:00",
+      "end": "2027-07-10T16:00:00+02:00",
+      "tab": "Schichtplan",
+      "names": [
+        [
+          "Anna Müller",
+          "'Schichtplan'!B3"
+        ],
+        [
+          "Ben",
+          "'Schichtplan'!B3"
+        ]
+      ]
+    },
+    {
+      "chore": "Schranke",
+      "start": "2027-07-10T14:00:00+02:00",
+      "end": "2027-07-10T16:00:00+02:00",
+      "tab": "Schichtplan",
+      "names": [
+        [
+          "Clara",
+          "'Schichtplan'!C3"
+        ]
+      ]
+    },
+    {
+      "chore": "Tribüne",
+      "start": "2027-07-10T14:00:00+02:00",
+      "end": "2027-07-10T16:00:00+02:00",
+      "tab": "Schichtplan",
+      "names": [
+        [
+          "Opa Heinz",
+          "'Schichtplan'!D3"
+        ],
+        [
+          "Dana",
+          "'Schichtplan'!D3"
+        ]
+      ]
+    },
+    {
+      "chore": "Tor",
+      "start": "2027-07-10T16:00:00+02:00",
+      "end": "2027-07-10T18:00:00+02:00",
+      "tab": "Schichtplan",
+      "names": [
+        [
+          "Clara",
+          "'Schichtplan'!B4"
+        ],
+        [
+          "Emil",
+          "'Schichtplan'!B4"
+        ]
+      ]
+    },
+    {
+      "chore": "Schranke",
+      "start": "2027-07-10T16:00:00+02:00",
+      "end": "2027-07-10T18:00:00+02:00",
+      "tab": "Schichtplan",
+      "names": [
+        [
+          "Anna Müller",
+          "'Schichtplan'!C4"
+        ]
+      ]
+    },
+    {
+      "chore": "Tribüne",
+      "start": "2027-07-10T16:00:00+02:00",
+      "end": "2027-07-10T18:00:00+02:00",
+      "tab": "Schichtplan",
+      "names": [
+        [
+          "Ben",
+          "'Schichtplan'!D4"
+        ]
+      ]
+    },
+    {
+      "chore": "Tor",
+      "start": "2027-07-10T22:00:00+02:00",
+      "end": "2027-07-11T02:00:00+02:00",
+      "tab": "Schichtplan",
+      "names": [
+        [
+          "Emil",
+          "'Schichtplan'!B5"
+        ],
+        [
+          "Finn",
+          "'Schichtplan'!B5"
+        ]
+      ]
+    },
+    {
+      "chore": "Tor",
+      "start": "2027-07-11T10:00:00+02:00",
+      "end": "2027-07-11T12:00:00+02:00",
+      "tab": "Schichtplan",
+      "names": [
+        [
+          "Anna Müller",
+          "'Schichtplan'!B6"
+        ]
+      ]
+    },
+    {
+      "chore": "Schranke",
+      "start": "2027-07-11T10:00:00+02:00",
+      "end": "2027-07-11T12:00:00+02:00",
+      "tab": "Schichtplan",
+      "names": [
+        [
+          "Ben",
+          "'Schichtplan'!C6"
+        ],
+        [
+          "Dana",
+          "'Schichtplan'!C6"
+        ]
+      ]
+    },
+    {
+      "chore": "Tribüne",
+      "start": "2027-07-11T10:00:00+02:00",
+      "end": "2027-07-11T12:00:00+02:00",
+      "tab": "Schichtplan",
+      "names": [
+        [
+          "Clara",
+          "'Schichtplan'!D6"
+        ]
+      ]
+    },
+    {
+      "chore": "Tor",
+      "start": "2027-07-11T12:00:00+02:00",
+      "end": "2027-07-11T14:00:00+02:00",
+      "tab": "Schichtplan",
+      "names": [
+        [
+          "Finn",
+          "'Schichtplan'!B7"
+        ]
+      ]
+    },
+    {
+      "chore": "Schranke",
+      "start": "2027-07-11T12:00:00+02:00",
+      "end": "2027-07-11T14:00:00+02:00",
+      "tab": "Schichtplan",
+      "names": [
+        [
+          "Opa Heinz",
+          "'Schichtplan'!C7"
+        ]
+      ]
+    },
+    {
+      "chore": "Tribüne",
+      "start": "2027-07-11T12:00:00+02:00",
+      "end": "2027-07-11T14:00:00+02:00",
+      "tab": "Schichtplan",
+      "names": [
+        [
+          "Emil",
+          "'Schichtplan'!D7"
+        ],
+        [
+          "Anna Müller",
+          "'Schichtplan'!D7"
+        ]
+      ]
+    }
+  ],
+  "unreadable": []
+}

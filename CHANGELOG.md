@@ -159,6 +159,28 @@ Anything it did not understand or that does not exist is listed below under "Not
 - Eval: 110 intent cases (24 with several actions) and 32 subset-answer cases
   (`evals/selection_cases.jsonl`); numbers in `specs/006-chore-llm-assist/notes.md`.
 
+## 2026-11-25 – New festival bot (MarstallwacheBot)
+
+### For the groups
+
+No bot that chats use today changed in a way they will notice; no chat gets a
+message. The festival bot has no chats yet.
+
+### Under the hood
+
+- New service `marstallwache-bot` (port 5003, volume `marstallwache-bot-data`)
+  for festival shift reminders (spec 010): reads the shift plan from a Google
+  Sheet, lets helpers in with the keyword, sends reminders on their own
+  schedule, answers questions about shifts and handles swaps.
+- Router (spec 001 FR14–FR16): a new direct chat whose first message contains
+  the keyword goes to the festival bot; the direct-chat picker and the switch
+  menu have a new `festival` option. Groups never see it.
+- Deploy and verify check the bot's health, the Google token file and the
+  `FESTIVAL_SHEET_ID` / `OPERATOR_CHAT` settings (spec 009 FR4, FR9);
+  the broadcast reaches accepted festival chats (spec 009 FR5).
+- Layout detection uses the local AI with thinking on and its own timeout;
+  live layout eval: `MarstallwacheBot/evals/run_layout_eval.py` (spec 009 FR10).
+
 ## 2026-11-25 – Chore bot: credit a chore to someone else in plain words
 
 ### For the groups

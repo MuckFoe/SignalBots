@@ -40,6 +40,7 @@ services:
       - CHORE_BOT_URL=http://chore-bot:5000
       - RENTAL_BOT_URL=http://rental-bot:5001
       - EXPENSE_BOT_URL=http://expense-bot:5002
+      - MARSTALLWACHE_BOT_URL=http://marstallwache-bot:5003
       - BOT_HOST=0.0.0.0
       - BOT_PORT=5100
       - DATABASE_PATH=/data/router.db
@@ -51,6 +52,7 @@ services:
       - chore-bot
       - rental-bot
       - expense-bot
+      - marstallwache-bot
       - signal-api
       - whatsapp-api
 
@@ -123,6 +125,30 @@ services:
     depends_on:
       - signal-api
 
+  marstallwache-bot:
+    build:
+      context: ./MarstallwacheBot
+      dockerfile: Dockerfile
+    container_name: marstallwache-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - SIGNAL_API_URL=http://signal-api:8080
+      - BOT_HOST=0.0.0.0
+      - BOT_PORT=5003
+      - DATABASE_PATH=/data/marstallwache.db
+      - BOT_INSTANCE_NAME=MarstallwacheBot
+      - TZ=Europe/Berlin
+    volumes:
+      - marstallwache-bot-data:/data
+      # Google login token, made once by google_login.py; never in git.
+      - ./secrets/marstallwache-google-token.json:/secrets/marstallwache-google-token.json:ro
+    ports:
+      - "127.0.0.1:5003:5003"
+    depends_on:
+      - signal-api
+
 volumes:
   signal-cli-config:
     name: housechoretracker_signal-cli-config
@@ -138,3 +164,5 @@ volumes:
     name: rental-bot-data
   expense-bot-data:
     name: expense-bot-data
+  marstallwache-bot-data:
+    name: marstallwache-bot-data

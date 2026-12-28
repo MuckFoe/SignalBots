@@ -2,9 +2,13 @@ from __future__ import annotations
 
 
 
+import os
+
 import re
 
 import sqlite3
+
+from dataclasses import dataclass
 
 from pathlib import Path
 
@@ -16,7 +20,7 @@ import requests
 
 
 
-Job = Literal["chores", "rentals", "expenses"]
+Job = Literal["chores", "rentals", "expenses", "marstallwache"]
 
 
 
@@ -36,6 +40,8 @@ class GroupRouter:
 
         expense_bot_url: str,
 
+        marstallwache_bot_url: str = "http://marstallwache-bot:5003",
+
     ) -> None:
 
         self.db_path = db_path
@@ -47,6 +53,8 @@ class GroupRouter:
             "rentals": rental_bot_url.rstrip("/"),
 
             "expenses": expense_bot_url.rstrip("/"),
+
+            "marstallwache": marstallwache_bot_url.rstrip("/"),
 
         }
 
@@ -236,6 +244,13 @@ class GroupRouter:
 
 
 
+# The festival bot's line in the picker: direct chats only (spec 010, Out of scope: groups). It
+# says "festival" and "MarstallwacheBot", never the job id: that is the keyword itself.
+JOB_TEXT_FESTIVAL = {
+    "en": "- festival – MarstallwacheBot: shifts at the festival",
+    "de": "- festival – MarstallwacheBot: Schichten beim Fest",
+}
+
 JOB_TEXT = {
     "en": (
         "🤖 Hi! What should I do in this chat? Reply with one word:\n"
@@ -277,6 +292,20 @@ _CHORE_ALIASES = {"chores", "chore", "haushalt", "aufgaben", "tasks", "household
 
 _RENTAL_ALIASES = {"rentals", "rental", "mieten", "mietobjekte", "houses", "ferien", "urlaub"}
 
+_MARSTALLWACHE_ALIASES = {"marstallwachebot", "festival", "fest", "schichten", "shifts", "marstall"}
+
+FESTIVAL_KEYWORD = os.environ.get("FESTIVAL_KEYWORD", "marstallwache")
+
+
+def _normalise_keyword_text(text: str) -> str:
+    return re.sub(r"[\s\-]+", "", text.lower())
+
+
+def contains_keyword(text: str, keyword: str = FESTIVAL_KEYWORD) -> bool:
+    """Spec 010 FR5/FR7: the keyword anywhere in the text, case, spaces and hyphens ignored."""
+    wanted = _normalise_keyword_text(keyword)
+    return bool(wanted) and wanted in _normalise_keyword_text(text)
+
 
 _LANGUAGE_SUFFIXES: tuple[tuple[str, str], ...] = (
 
@@ -302,6 +331,13 @@ _LANGUAGE_SUFFIXES: tuple[tuple[str, str], ...] = (
 # it, but no chat can choose it any more.
 PICKABLE_JOBS: tuple[Job, ...] = ("chores", "rentals")
 
+# The festival bot is for direct chats only (spec 010 FR6, Out of scope: group chats).
+DIRECT_PICKABLE_JOBS: tuple[Job, ...] = ("chores", "rentals", "marstallwache")
+
+
+def pickable_jobs(is_group: bool) -> tuple[Job, ...]:
+    return PICKABLE_JOBS if is_group else DIRECT_PICKABLE_JOBS
+
 
 def _parse_job_token(token: str) -> Job | None:
 
@@ -313,13 +349,26 @@ def _parse_job_token(token: str) -> Job | None:
 
         return "rentals"
 
+    if token in _MARSTALLWACHE_ALIASES:
+
+        return "marstallwache"
+
     return None
 
 
 
 
 
-def parse_job_and_language(text: str) -> tuple[Job | None, str | None]:
+def parse_job_and_language(
+    text: str, allowed: tuple[Job, ...] = PICKABLE_JOBS
+) -> tuple[Job | None, str | None]:
+    job, language = _parse_any_job_and_language(text)
+    if job not in allowed:
+        return None, None
+    return job, language
+
+
+def _parse_any_job_and_language(text: str) -> tuple[Job | None, str | None]:
 
     cleaned = text.strip().lower()
 
@@ -371,11 +420,44 @@ def language_command_for(language: str) -> str:
 
 
 
-def job_picker_text(message_hint: str = "") -> str:
+def _picker_text(language: str, is_group: bool) -> str:
+    text = JOB_TEXT[language]
+    if is_group:
+        return text
+    lines = text.split("\n")
+    # after the last job line ("- …"), before the tip
+    last_job = max(index for index, line in enumerate(lines) if line.startswith("- "))
+    lines.insert(last_job + 1, JOB_TEXT_FESTIVAL[language])
+    return "\n".join(lines)
+
+
+def job_picker_text(message_hint: str = "", is_group: bool = True) -> str:
     language = guess_language(message_hint)
     if language:
-        return JOB_TEXT[language]
-    return JOB_TEXT["en"] + "\n\n" + JOB_TEXT["de"]
+        return _picker_text(language, is_group)
+    return _picker_text("en", is_group) + "\n\n" + _picker_text("de", is_group)
+
+
+@dataclass(frozen=True)
+class NewChatRoute:
+    kind: Literal["keyword", "picked", "picker"]
+    job: Job | None
+    language: str | None
+
+
+def new_chat_route(text: str, is_group: bool) -> NewChatRoute:
+    """Spec 010 FR5/FR6: where the first message of a chat with no job goes.
+
+    keyword: direct chat whose message contains the festival keyword (language guessed from the text).
+    picked: a job word the chat may pick (language only if given explicitly, e.g. "chores english").
+    picker: anything else; the caller shows job_picker_text(text, is_group).
+    """
+    if not is_group and contains_keyword(text):
+        return NewChatRoute("keyword", "marstallwache", guess_language(text))
+    job, language = parse_job_and_language(text, pickable_jobs(is_group))
+    if job:
+        return NewChatRoute("picked", job, language)
+    return NewChatRoute("picker", None, None)
 
 
 JOB_SELECTED = {
@@ -390,6 +472,11 @@ JOB_SELECTED = {
     "expenses": {
         "en": "💸 Expense splitting selected.",
         "de": "💸 Kosten teilen ausgewählt.",
+    },
+    # Says "MarstallwacheBot", never the job id: that is the keyword itself.
+    "marstallwache": {
+        "en": "🎪 MarstallwacheBot selected: shifts at the festival.",
+        "de": "🎪 MarstallwacheBot ausgewählt: Schichten beim Fest.",
     },
 }
 

@@ -28,7 +28,7 @@ with `python -m unittest discover -p 'test_*.py'` (Python ≥ 3.10).
 - [x] **8** — Answer yes / no and run the batch
 - [x] **9** — Subset answers, retry and drop
 - [x] **10** — Cold start during a subset answer
-- [ ] **11** — Release: spec header, changelog, live eval
+- [x] **11** — Release: spec header, changelog, live eval
 
 ## Tasks
 

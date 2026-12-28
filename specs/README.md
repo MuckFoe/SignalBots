@@ -60,11 +60,11 @@ The page loads its markdown renderer from cdnjs, so it needs network access.
 | 003 | [chore-tracking](003-chore-tracking/spec.md) | Recurring, open and one-time chores; done/undo, edit, list, history, per group | draft | 0 |
 | 004 | [chore-reminders-and-vacation](004-chore-reminders-and-vacation/spec.md) | Due and overdue reminders, quiet hours, Signal link reminder, vacation pause and prep tasks | draft | 0 |
 | 005 | [chore-group-setup-members-stats](005-chore-group-setup-members-stats/spec.md) | Group setup, display names, admin commands, language and timezone, stats and charts, reset, help and tutorial | draft | 0 |
-| 006 | [chore-llm-assist](006-chore-llm-assist/spec.md) | Free text to a validated command through the local LLM, confirm before acting, silent on chatter, cold start | draft | 0 |
+| 006 | [chore-llm-assist](006-chore-llm-assist/spec.md) | Free text to a validated command through the local LLM, confirm before acting, several actions in one message with one yes / no / subset answer, silent on chatter, cold start | draft | 0 |
 | 007 | [rental-watcher](007-rental-watcher/spec.md) | Watch rentals for dates and guests, nightly check, announce price and availability changes, drive time | draft | 0 |
 | 008 | [rental-llm-page-reading](008-rental-llm-page-reading/spec.md) | LLM fills missing price or availability only with values found on the page; optional headless browser | draft | 0 |
 | 009 | [operations](009-operations/spec.md) | Compose stack, deploy, release changelog broadcast, Signal link monitor, Mac mini LLM host | draft | 0 |
-| 010 | [festival-shift-reminders](010-festival-shift-reminders/spec.md) | New festival bot on the shared number: read the shift plan from a Google Sheet, join with the keyword, claim a name, follow household members, reminders at times you choose, questions on request, swaps written back, data deleted after the festival | draft | 0 |
+| 010 | [festival-shift-reminders](010-festival-shift-reminders/spec.md) | New festival bot on the shared number: read the shift plan from a Google Sheet, join with the keyword, claim a name, follow household members, reminders at times you choose, questions on request, swaps written back, data deleted after the festival | approved | 0 |
 
 **Status** is one of `draft` (written, not approved), `approved` (every
 `[NEEDS CLARIFICATION]` resolved and the spec signed off), `planned`, `in

@@ -8,9 +8,10 @@
 Each chat gets the block for its bot and language (```chores-de``` etc., first
 occurrence in CHANGELOG.md = latest release). A chat counts as using a bot if
 that bot has settings for it: a group once set up (it has an admin), a direct
-chat once it has written to the bot. The router decides which bot that is now:
-a chat switched to another bot, or moved to another platform, only gets news of
-the bot it uses today. Signal groups are only targeted if the bot is still a
+chat once it has written to the bot; for MarstallwacheBot (direct chats only),
+a chat it has let in with the keyword. The router decides which bot that is
+now: a chat switched to another bot, or moved to another platform, only gets
+news of the bot it uses today. Signal groups are only targeted if the bot is still a
 member.
 """
 
@@ -27,7 +28,12 @@ from deploy_stack import run
 from ssh_config import HOST, PASSWORD, REMOTE_ROOT, SU, USER
 
 BOT_NUMBER = "+4915206685988"
-CONTAINERS = {"chores": "chore-bot", "rentals": "rental-bot", "expenses": "expense-bot"}
+CONTAINERS = {
+    "chores": "chore-bot",
+    "rentals": "rental-bot",
+    "expenses": "expense-bot",
+    "marstallwache": "marstallwache-bot",
+}
 CHAT_QUERY = """
 import os, sqlite3
 c = sqlite3.connect(os.environ['DATABASE_PATH'])
@@ -36,6 +42,15 @@ for scope_id, language in c.execute("SELECT scope_id, language FROM chat_setting
     if scope_id.startswith('dm:') or (scope_id.startswith('group:') and scope_id in admins):
         print(scope_id + '\\t' + (language or 'en'))
 """
+# MarstallwacheBot has no chat_admins/chat_settings: its chats are the accepted
+# rows of `chats`, keyed by the router scope id (dm:...).
+MARSTALLWACHE_CHAT_QUERY = """
+import os, sqlite3
+c = sqlite3.connect(os.environ['DATABASE_PATH'])
+for chat_id, language in c.execute('SELECT chat_id, language FROM chats WHERE accepted = 1'):
+    print(chat_id + '\\t' + (language or 'de'))
+"""
+CHAT_QUERIES = {"marstallwache": MARSTALLWACHE_CHAT_QUERY}
 # The router's view: which bot each chat uses now, and which chats have moved away.
 ROUTER_QUERY = """
 import os, sqlite3
@@ -81,6 +96,38 @@ def router_view(ssh: paramiko.SSHClient) -> tuple[dict[str, str], set[str]]:
     return jobs, moved
 
 
+def chat_targets(
+    job: str,
+    chats: str,
+    messages: dict[str, str],
+    current_job: dict[str, str],
+    moved: set[str],
+    signal_groups: set[str],
+) -> list[tuple[str, str, str, str]]:
+    """(job, language, scope_id, message) for each chat line ("scope_id<TAB>language") that gets this release."""
+    targets = []
+    for line in chats.splitlines():
+        if "\t" not in line:
+            continue
+        scope_id, language = line.split("\t")
+        chat_id = scope_id.split(":", 1)[1]
+        if scope_id in moved:
+            print(f"skip {scope_id} ({job}): moved to another platform")
+            continue
+        if current_job.get(scope_id, job) != job:
+            print(f"skip {scope_id} ({job}): now uses {current_job[scope_id]}")
+            continue
+        if scope_id.startswith("group:") and "@" not in chat_id and chat_id not in signal_groups:
+            print(f"skip {scope_id} ({job}): bot is no longer in this Signal group")
+            continue
+        tag = f"{job}-{language}"
+        if tag not in messages:
+            print(f"skip {scope_id}: no ```{tag}``` block in CHANGELOG.md")
+            continue
+        targets.append((job, language, scope_id, messages[tag]))
+    return targets
+
+
 def send(ssh: paramiko.SSHClient, scope_id: str, message: str) -> str:
     is_group = scope_id.startswith("group:")
     chat_id = scope_id.split(":", 1)[1]
@@ -118,25 +165,8 @@ def main() -> None:
     for job, container in CONTAINERS.items():
         if only and job != only:
             continue
-        for line in remote_python(ssh, container, CHAT_QUERY).splitlines():
-            if "\t" not in line:
-                continue
-            scope_id, language = line.split("\t")
-            chat_id = scope_id.split(":", 1)[1]
-            if scope_id in moved:
-                print(f"skip {scope_id} ({job}): moved to another platform")
-                continue
-            if current_job.get(scope_id, job) != job:
-                print(f"skip {scope_id} ({job}): now uses {current_job[scope_id]}")
-                continue
-            if scope_id.startswith("group:") and "@" not in chat_id and chat_id not in signal_groups:
-                print(f"skip {scope_id} ({job}): bot is no longer in this Signal group")
-                continue
-            tag = f"{job}-{language}"
-            if tag not in messages:
-                print(f"skip {scope_id}: no ```{tag}``` block in CHANGELOG.md")
-                continue
-            targets.append((job, language, scope_id, messages[tag]))
+        chats = remote_python(ssh, container, CHAT_QUERIES.get(job, CHAT_QUERY))
+        targets += chat_targets(job, chats, messages, current_job, moved, signal_groups)
 
     for job, language, scope_id, message in targets:
         print(f"\n=== {job} / {language} / {scope_id}")
