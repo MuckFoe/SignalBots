@@ -130,7 +130,7 @@ def plan_answer(question: str, file: list) -> Plan:
     if client is None:
         return Unknown()
     try:
-        raw = client.complete(_messages(question, file))
+        raw = llm_extract.complete_json(client, _messages(question, file))
         data = llm_extract._parse_json(raw) if isinstance(raw, str) else None
         if not isinstance(data, dict):
             return Unknown()

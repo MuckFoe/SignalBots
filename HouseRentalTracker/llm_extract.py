@@ -285,12 +285,17 @@ class LlmClient:
         self.timeout = timeout
         self._mode = 0
 
-    def _payload(self, messages: list[dict], mode: str) -> dict:
+    def _payload(self, messages: list[dict], mode: str, schema: dict | None = RESPONSE_SCHEMA) -> dict:
         payload: dict = {"model": self.model, "messages": messages, "temperature": 0}
+        if schema is None:
+            # free-form JSON: the prompt carries its own shape (intents, answers), not the extraction schema
+            if mode != "plain":
+                payload["response_format"] = {"type": "json_object"}
+            return payload
         if mode == "json_schema":
             payload["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": "rental", "schema": RESPONSE_SCHEMA, "strict": True},
+                "json_schema": {"name": "rental", "schema": schema, "strict": True},
             }
         elif mode == "json_object":
             payload["response_format"] = {"type": "json_object"}
@@ -298,7 +303,7 @@ class LlmClient:
             # no response_format: the model only sees the schema if the prompt carries it
             schema_note = (
                 "\n\nReply with ONLY the JSON object, no other text. JSON schema:\n"
-                + json.dumps(RESPONSE_SCHEMA, ensure_ascii=False)
+                + json.dumps(schema, ensure_ascii=False)
             )
             payload["messages"] = [
                 {**m, "content": m["content"] + schema_note} if m.get("role") == "system" else m
@@ -306,7 +311,8 @@ class LlmClient:
             ]
         return payload
 
-    def complete(self, messages: list[dict]) -> str | None:
+    def complete(self, messages: list[dict], schema: dict | None = RESPONSE_SCHEMA) -> str | None:
+        """schema=None asks for free-form JSON; the default is the page-extraction schema."""
         import requests
 
         try:
@@ -314,7 +320,7 @@ class LlmClient:
                 mode = self.MODES[self._mode]
                 response = requests.post(
                     f"{self.base_url}/chat/completions",
-                    json=self._payload(messages, mode),
+                    json=self._payload(messages, mode, schema),
                     timeout=self.timeout,
                 )
                 if response.status_code in self.UNSUPPORTED_STATUS and self._mode < len(self.MODES) - 1:
@@ -329,6 +335,13 @@ class LlmClient:
         except Exception as exc:  # fail open
             logger.warning("Rental LLM call failed: %s", exc)
             return None
+
+
+def complete_json(client: object, messages: list[dict]) -> str | None:
+    """A free-form JSON answer (intents, question plans, page facts): never forced into the extraction schema."""
+    if isinstance(client, LlmClient):
+        return client.complete(messages, schema=None)
+    return client.complete(messages)
 
 
 _client_override: object | None = None

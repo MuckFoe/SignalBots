@@ -108,7 +108,7 @@ def _from_llm(page_text: str, known: set[str]) -> dict[str, str]:
     messages = [{"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": "Page text:\n" + page_text}]
     try:
-        raw = client.complete(messages)
+        raw = llm_extract.complete_json(client, messages)
     except Exception as exc:  # never break a poll
         logger.warning("Page fact LLM call failed: %s", exc)
         return {}

@@ -23,7 +23,7 @@ KINDS: dict[str, str] = {
     "add_note": "a member records a fact or remark about a listing",
     "change_note": "a member corrects an earlier note about a listing",
     "remove_note": "a member removes an earlier note about a listing",
-    "show_file": "asks what is known about a listing",
+    "show_file": "asks what is known about one named listing (asking what is tracked overall is command overview)",
     # a message that means one of the bot's plain commands but is not worded as one
     "command": "wants one of the bot's commands: set command to overview (list of listings/trips), stats (own stats), check (look for changes now), websites (supported sites), history (price history of listing_ref) or help",
     # spec 013: trips (a trip is a named holiday with dates, guests and a start address)
@@ -137,6 +137,13 @@ def _opt_str(value: object) -> str | None:
     return value.strip() or None if isinstance(value, str) else None
 
 
+def _ref(value: object) -> str | None:
+    """The listing reference without the "2: " position the prompt's listing list puts in front."""
+    text = _opt_str(value)
+    stripped = re.sub(r"^\d+:\s*", "", text) if text else text
+    return stripped or text
+
+
 def _intent(data: object) -> Intent | None:
     """One validated action of the model's answer, or None when it is not valid."""
     if not isinstance(data, dict) or data.get("kind") not in KINDS:
@@ -149,7 +156,7 @@ def _intent(data: object) -> Intent | None:
     trips = tuple(t.strip() for t in raw_trips if isinstance(t, str) and t.strip()) if isinstance(raw_trips, list) else ()
     guests = data.get("guests")
     return Intent(
-        data["kind"], _opt_str(data.get("listing_ref")), _opt_str(data.get("note")),
+        data["kind"], _ref(data.get("listing_ref")), _opt_str(data.get("note")),
         trip=_opt_str(data.get("trip")), trips=trips, new_name=_opt_str(data.get("new_name")),
         start=_opt_str(data.get("start")), end=_opt_str(data.get("end")),
         guests=guests if isinstance(guests, int) and not isinstance(guests, bool) and guests > 0 else None,
@@ -163,7 +170,7 @@ def _ask_model(message: str, chat_lang: str, context: Context | None) -> list[In
     if client is None:
         return []
     try:
-        raw = client.complete(_messages(message, chat_lang, context))
+        raw = llm_extract.complete_json(client, _messages(message, chat_lang, context))
     except Exception:  # noqa: BLE001 - LLM trouble must never break the chat
         logger.exception("intent classification failed")
         return []

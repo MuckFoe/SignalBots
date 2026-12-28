@@ -38,7 +38,12 @@ Only the rental bot changed; chore and expense chats get no message.
   step before an assign/move to an unknown trip), `needs_confirmation`, table
   `pending_plan (scope, sender)`, `handle_pending` (yes/no/correction via the
   model with `Context.previous_plan`). Single exact requests still run at once.
-- Live check with the Mac mini model still owed.
+- Live check on the Mac mini (2026-12-28, `HouseRentalTracker/evals/run_intent_eval.py`):
+  11/11. It also found that `LlmClient.complete` forced every call, intents
+  included, into the page-extraction schema, so free text never worked live
+  (3/11). Now `llm_extract.complete_json` asks for free-form JSON (intents,
+  answer plans, page facts); the prompt's "2: " listing position is stripped
+  from `listing_ref`.
 
 ## 2026-12-28 – Chore bot: skip a reminder once
 
