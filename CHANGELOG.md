@@ -1,13 +1,27 @@
 # Changelog
 
-## 2026-12-28 – Rental bot: trips
+## 2026-12-28 – Rental bot: ask about a house, add notes, trips
 
 ### For the groups
 
 Only the rental bot changed; chore and expense chats get no message.
 
 ```rentals-de
-📢 Neu beim Ferienhaus-Bot: Reisen (Trips)
+📢 Neu beim Ferienhaus-Bot
+
+── Fragen zu Häusern und Notizen ──
+
+🏠 Frag einfach nach einem Haus, z. B. „Wie viele Schlafzimmer hat Haus 3?“ oder „Gibt es dort eine Spülmaschine?“. Der Bot merkt sich alles, was auf der Inseratsseite steht, und antwortet daraus.
+
+🔎 Steht etwas nicht auf der Seite, kann er es oft nachschlagen (z. B. „Wie weit ist es bis zum nächsten Skilift?“, „Wie lange fahren wir von München?“) oder ausrechnen (z. B. „Preis pro Person und Nacht?“). Er sagt immer dazu, woher die Angabe kommt: Inserat, Gruppennotiz, nachgeschlagen oder berechnet. Weiß er etwas nicht, sagt er das und rät nicht.
+
+📝 Notizen: „Notiz Haus 3: Kamin ist kaputt“ speichert es für die Gruppe. Eine Gruppennotiz gilt vor der Seite. Zum Entfernen schreib z. B. „Lösche die Notiz Kamin für Haus 3“.
+
+📋 „Was weißt du über Haus 3?“ zeigt alles, was der Bot zu dem Haus weiß, jeweils mit Herkunft und Datum.
+
+Bei mehreren Häusern ohne Angabe fragt der Bot nach, welches du meinst. Nachrichten, die nichts mit den Häusern zu tun haben, ignoriert er weiter.
+
+── Reisen (Trips) ──
 
 🧳 Plant ihr mehrere Urlaube, legt für jeden einen Trip an, z. B. „trip neu Skifahren 14.-21.2. 6 Gäste ab München“. Datum, Gästezahl und Startadresse sind optional und lassen sich später ändern: „trip Skifahren datum 15.-22.2.“, „trip Skifahren gäste 5“, „trip Skifahren start Köln“, „trip Skifahren umbenennen Skiwoche“.
 
@@ -25,7 +39,21 @@ Chats ohne Trips merken keinen Unterschied.
 ```
 
 ```rentals-en
-📢 New in the holiday rental bot: trips
+📢 New in the holiday rental bot
+
+── Questions about houses and notes ──
+
+🏠 Just ask about a house, e.g. "How many bedrooms does house 3 have?" or "Is there a dishwasher?". The bot remembers everything the listing page says and answers from that.
+
+🔎 If the page doesn't say, it can often look it up (e.g. "How far is the nearest ski lift?", "How long is the drive from Munich?") or work it out (e.g. "price per person per night?"). It always tells you where an answer comes from: listing page, group note, looked up or computed. If it doesn't know, it says so and doesn't guess.
+
+📝 Notes: "note for house 3: fireplace is broken" saves it for the group. A group note wins over the page. To remove one, write e.g. "remove the fireplace note for house 3".
+
+📋 "What do you know about house 3?" shows everything the bot knows about that house, each fact with its source and date.
+
+With several houses and no name, the bot asks which one you mean. Messages that have nothing to do with the houses are still ignored.
+
+── Trips ──
 
 🧳 Planning several holidays? Create a trip for each, e.g. "trip new Skiing 14.-21.2. 6 guests from Munich". Dates, guest count and start address are optional and can be changed later: "trip Skiing dates 15.-22.2.", "trip Skiing guests 5", "trip Skiing start Cologne", "trip Skiing rename Ski week".
 
@@ -43,6 +71,23 @@ Chats without trips notice no difference.
 ```
 
 ### Under the hood
+
+- Spec 012: new `listing_fact` table (one row per fact, mark `page` / `note` /
+  `looked_up` / `computed`), moved with the group (spec 002) and deleted when a
+  listing is removed. `listing_facts` store functions take an open connection
+  first and key by `scope_id`.
+- Page facts are read on track and refreshed on every watcher check
+  (`page_facts`, hooks in `poller`, `scrapers`, `scrape_types`); a read with no
+  facts keeps the old ones. Stored lookups and calculations are dropped when a
+  fact they were based on changes.
+- Lookups (`lookups`) use Nominatim, OSRM, Overpass and Wikipedia (free, no key)
+  services only, sending just the place and the thing looked up.
+- `free_text` classifies free text (explicit note forms without the LLM, else
+  one local-LLM call); `handle_command` ends with `listing_questions` before
+  the group-silence fall-through. Drive time starts come from
+  `start_points`, which delegates to `trip_planner` (spec 013), else the chat's
+  `drive from`.
+- Specs 012, 007 (FR14) and 002 (FR10) updated.
 
 - Spec 013. New `trip_store` (tables `trips`, `trip_listings`,
   `trip_check_state`; store functions take an open connection first; FK cascade
@@ -64,59 +109,6 @@ Chats without trips notice no difference.
 - Still owed by hand before release: the live check of the free-text phrasings
   (FR1, FR3, FR7, FR10, FR20) with the Mac mini model.
 - Specs 013 (as built), 007 (FR15-FR16) and 002 (FR11) updated.
-
-## 2026-12-28 – Rental bot: ask about a house, add notes
-
-### For the groups
-
-Only the rental bot changed; chore and expense chats get no message.
-
-```rentals-de
-📢 Neu beim Ferienhaus-Bot
-
-🏠 Frag einfach nach einem Haus, z. B. „Wie viele Schlafzimmer hat Haus 3?“ oder „Gibt es dort eine Spülmaschine?“. Der Bot merkt sich alles, was auf der Inseratsseite steht, und antwortet daraus.
-
-🔎 Steht etwas nicht auf der Seite, kann er es oft nachschlagen (z. B. „Wie weit ist es bis zum nächsten Skilift?“, „Wie lange fahren wir von München?“) oder ausrechnen (z. B. „Preis pro Person und Nacht?“). Er sagt immer dazu, woher die Angabe kommt: Inserat, Gruppennotiz, nachgeschlagen oder berechnet. Weiß er etwas nicht, sagt er das und rät nicht.
-
-📝 Notizen: „Notiz Haus 3: Kamin ist kaputt“ speichert es für die Gruppe. Eine Gruppennotiz gilt vor der Seite. Zum Entfernen schreib z. B. „Lösche die Notiz Kamin für Haus 3“.
-
-📋 „Was weißt du über Haus 3?“ zeigt alles, was der Bot zu dem Haus weiß, jeweils mit Herkunft und Datum.
-
-Bei mehreren Häusern ohne Angabe fragt der Bot nach, welches du meinst. Nachrichten, die nichts mit den Häusern zu tun haben, ignoriert er weiter.
-```
-
-```rentals-en
-📢 New in the holiday rental bot
-
-🏠 Just ask about a house, e.g. "How many bedrooms does house 3 have?" or "Is there a dishwasher?". The bot remembers everything the listing page says and answers from that.
-
-🔎 If the page doesn't say, it can often look it up (e.g. "How far is the nearest ski lift?", "How long is the drive from Munich?") or work it out (e.g. "price per person per night?"). It always tells you where an answer comes from: listing page, group note, looked up or computed. If it doesn't know, it says so and doesn't guess.
-
-📝 Notes: "note for house 3: fireplace is broken" saves it for the group. A group note wins over the page. To remove one, write e.g. "remove the fireplace note for house 3".
-
-📋 "What do you know about house 3?" shows everything the bot knows about that house, each fact with its source and date.
-
-With several houses and no name, the bot asks which one you mean. Messages that have nothing to do with the houses are still ignored.
-```
-
-### Under the hood
-
-- Spec 012: new `listing_fact` table (one row per fact, mark `page` / `note` /
-  `looked_up` / `computed`), moved with the group (spec 002) and deleted when a
-  listing is removed. `listing_facts` store functions take an open connection
-  first and key by `scope_id`.
-- Page facts are read on track and refreshed on every watcher check
-  (`page_facts`, hooks in `poller`, `scrapers`, `scrape_types`); a read with no
-  facts keeps the old ones. Stored lookups and calculations are dropped when a
-  fact they were based on changes.
-- Lookups (`lookups`) use Nominatim, OSRM, Overpass and Wikipedia (free, no key)
-  services only, sending just the place and the thing looked up.
-- `free_text` classifies free text (explicit note forms without the LLM, else
-  one local-LLM call); `handle_command` ends with `listing_questions` before
-  the group-silence fall-through. Drive time starts come from
-  `start_points`, which delegates to `trip_planner` (spec 013), else the chat's
-  `drive from`.
-- Specs 012, 007 (FR14) and 002 (FR10) updated.
 
 ## 2026-12-02 – Chore bot: faster again, and it leaves messages to others alone
 
