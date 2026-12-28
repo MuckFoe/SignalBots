@@ -88,20 +88,34 @@ class ListingCommandTests(unittest.TestCase):
     # FR21
     def test_unknown_message_matched_to_command(self):
         self.add("1")
-        llm_extract.set_client(FakeLlm(json.dumps({"kind": "command", "command": "overview"})))
+        llm_extract.set_client(FakeLlm(json.dumps({"kind": "command", "commands": [{"command": "overview"}]})))
         reply = self.say("what are we watching at the moment?")
         self.assertEqual(reply, self.say("overview"))
         self.assertTrue(reply)
 
     def test_history_command_resolves_listing(self):
         self.add("1"), self.add("2")
-        llm_extract.set_client(FakeLlm(json.dumps({"kind": "command", "command": "history", "listing_ref": "2"})))
+        llm_extract.set_client(FakeLlm(json.dumps({"kind": "command", "commands": [{"command": "history", "listing_ref": "2"}]})))
         self.assertEqual(self.say("how did the price of house 2 change?"), self.say("history 2"))
+
+    def test_several_commands_in_one_message(self):
+        self.add("1"), self.add("2")
+        llm_extract.set_client(FakeLlm(json.dumps({"kind": "command", "commands": [
+            {"command": "overview"}, {"command": "history", "listing_ref": "2"}]})))
+        reply = self.say("show me everything and the price history of house 2")
+        self.assertIn(self.say("overview"), reply)
+        self.assertIn(self.say("history 2"), reply)
+
+    def test_one_invalid_command_voids_all(self):
+        self.add("1")
+        llm_extract.set_client(FakeLlm(json.dumps({"kind": "command", "commands": [
+            {"command": "overview"}, {"command": "remove"}]})))
+        self.assertEqual(self.say("list it and wipe it"), "")
 
     def test_destructive_or_unknown_command_stays_silent(self):
         self.add("1")
         for cmd in ("remove", "poll all", None):
-            llm_extract.set_client(FakeLlm(json.dumps({"kind": "command", "command": cmd})))
+            llm_extract.set_client(FakeLlm(json.dumps({"kind": "command", "commands": [{"command": cmd}]})))
             self.assertEqual(self.say("get rid of everything"), "")
 
     # FR5

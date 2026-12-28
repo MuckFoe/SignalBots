@@ -965,19 +965,25 @@ _LLM_COMMAND_TEXT = {
 
 
 def _command_from_intent(storage, registry, poller, intent, sender, scope_id, group_id, language):
-    """Spec 012 FR17: run the plain command the model matched to an unknown message, else None."""
-    if intent.kind != "command" or intent.command not in free_text.COMMANDS:
+    """Spec 012 FR21: run the plain commands the model matched to an unknown message, else None."""
+    if intent.kind != "command":
         return None
-    if intent.command == "history":
-        row = listing_resolver.resolve_listing(storage, scope_id, intent.listing_ref)
-        if row is None or isinstance(row, listing_resolver.Ambiguous):
-            return None
-        word = "verlauf" if language == "de" else "history"
-        text = f"{word} {row['label']}"
-    else:
-        text = _LLM_COMMAND_TEXT[intent.command].get(language, _LLM_COMMAND_TEXT[intent.command]["en"])
-    # The canonical text is matched by an earlier branch, so this never reaches the classifier again.
-    return handle_command(storage, registry, poller, text, sender, scope_id, group_id)
+    replies: list[str] = []
+    for name, ref in intent.commands:
+        if name == "history":
+            row = listing_resolver.resolve_listing(storage, scope_id, ref)
+            if row is None or isinstance(row, listing_resolver.Ambiguous):
+                continue
+            text = f"{'verlauf' if language == 'de' else 'history'} {row['label']}"
+        else:
+            text = _LLM_COMMAND_TEXT[name].get(language, _LLM_COMMAND_TEXT[name]["en"])
+        # The canonical text is matched by an earlier branch, so it never reaches the classifier again.
+        reply = handle_command(storage, registry, poller, text, sender, scope_id, group_id)
+        replies.extend(reply if isinstance(reply, list) else [reply])
+    replies = [r for r in replies if r]
+    if not replies:
+        return None
+    return replies if len(replies) > 1 else replies[0]
 
 
 def handle_command(

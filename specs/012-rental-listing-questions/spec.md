@@ -89,7 +89,9 @@ page says apart from what the bot added.
 - **FR21** WHEN a message is no command and no other free-text kind, but means
   one of the read-only commands (overview, stats, check, websites, history of a
   listing, help) THE SYSTEM SHALL let the local LLM match it and run that
-  command as if it had been typed. No command that changes data is ever picked
+  command as if it had been typed. WHEN the message asks for several, THE SYSTEM
+  SHALL run them all in the order asked and answer each in turn; one invalid
+  entry voids the whole message. No command that changes data is ever picked
   this way; an unsure or invalid match stays chatter.
 
 ## Non-functional requirements

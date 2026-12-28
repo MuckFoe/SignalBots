@@ -25,7 +25,7 @@ KINDS: dict[str, str] = {
     "remove_note": "a member removes an earlier note about a listing",
     "show_file": "asks what is known about a listing",
     # a message that means one of the bot's plain commands but is not worded as one
-    "command": "wants one of the bot's commands: set command to overview (list of listings/trips), stats (own stats), check (look for changes now), websites (supported sites), history (price history of listing_ref) or help",
+    "command": "wants one or more of the bot's commands: list one {command, listing_ref} object per request, in order, in the commands list; command is overview (list of listings/trips), stats (own stats), check (look for changes now), websites (supported sites), history (price history of listing_ref) or help",
     # spec 013: trips (a trip is a named holiday with dates, guests and a start address)
     "trip_new": "creates a trip (trip = its name; optional start/end dates, guests, address)",
     "trip_change": "changes a trip (trip = existing name; any of new_name, start+end, guests, address)",
@@ -57,7 +57,8 @@ class Intent:
     guests: int | None = None
     address: str | None = None
     no_trip: bool = False
-    command: str | None = None
+    # (command, listing_ref) pairs, in the order the message asks for them (FR21)
+    commands: tuple[tuple[str, str | None], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -101,7 +102,7 @@ def _messages(message: str, chat_lang: str, context: Context | None = None) -> l
     kinds = "\n".join(f"- {k}: {d}" for k, d in KINDS.items())
     system = (
         "You sort chat messages of a group that tracks holiday rental listings. "
-        "Answer with JSON only: {\"kind\": ..., \"listing_ref\": string or null, \"note\": string or null, \"command\": string or null}. "
+        "Answer with JSON only: {\"kind\": ..., \"listing_ref\": string or null, \"note\": string or null, \"commands\": list or null}. "
         "listing_ref is the listing the message names (e.g. \"Haus 3\"), note the remark text for note kinds. "
         "If the message is not clearly about a listing, answer chatter.\nKinds:\n" + kinds
     )
@@ -142,7 +143,7 @@ def classify(message: str, chat_lang: str, context: Context | None = None) -> In
     data = llm_extract._parse_json(raw) if isinstance(raw, str) else None
     if not data or data.get("kind") not in KINDS:
         return CHATTER
-    if data["kind"] == "command" and _command(data) is None:
+    if data["kind"] == "command" and not _commands(data):
         return CHATTER
     raw_trips = data.get("trips")
     trips = tuple(t.strip() for t in raw_trips if isinstance(t, str) and t.strip()) if isinstance(raw_trips, list) else ()
@@ -153,11 +154,21 @@ def classify(message: str, chat_lang: str, context: Context | None = None) -> In
         start=_opt_str(data.get("start")), end=_opt_str(data.get("end")),
         guests=guests if isinstance(guests, int) and not isinstance(guests, bool) and guests > 0 else None,
         address=_opt_str(data.get("address")), no_trip=data.get("no_trip") is True,
-        command=_command(data),
+        commands=_commands(data),
     )
 
 
-def _command(data: dict) -> str | None:
-    value = _opt_str(data.get("command"))
-    value = value.lower() if value else None
-    return value if data.get("kind") == "command" and value in COMMANDS else None
+def _commands(data: dict) -> tuple[tuple[str, str | None], ...]:
+    """The valid read-only commands of a `command` answer; one invalid entry voids all of them."""
+    if data.get("kind") != "command":
+        return ()
+    raw = data.get("commands")
+    if not isinstance(raw, list) and data.get("command"):  # a single bare "command" field
+        raw = [{"command": data.get("command"), "listing_ref": data.get("listing_ref")}]
+    out = []
+    for entry in raw if isinstance(raw, list) else []:
+        name = _opt_str(entry.get("command")) if isinstance(entry, dict) else None
+        if not name or name.lower() not in COMMANDS:
+            return ()
+        out.append((name.lower(), _opt_str(entry.get("listing_ref"))))
+    return tuple(out)

@@ -9,7 +9,7 @@ Only the rental bot changed; chore and expense chats get no message.
 ```rentals-de
 📢 Neu beim Ferienhaus-Bot: Der Bot versteht jetzt auch freie Formulierungen
 
-💬 Du musst den genauen Befehl nicht mehr kennen. „Was beobachten wir gerade?“ zeigt die Übersicht, „wie hat sich der Preis von Haus 2 verändert?“ den Verlauf, „schau mal nach Änderungen“ prüft sofort. Das gilt für übersicht, statistik, prüfen, webseiten, verlauf und hilfe.
+💬 Du musst den genauen Befehl nicht mehr kennen. „Was beobachten wir gerade?“ zeigt die Übersicht, „wie hat sich der Preis von Haus 2 verändert?“ den Verlauf, „schau mal nach Änderungen“ prüft sofort. Das gilt für übersicht, statistik, prüfen, webseiten, verlauf und hilfe, auch mehrere in einer Nachricht: „zeig die Übersicht und den Verlauf von Haus 2“ beantwortet der Bot nacheinander.
 
 Der Bot ändert so nie etwas (kein Entfernen, kein Hinzufügen). Und ist die Nachricht nur Gespräch, bleibt er still.
 ```
@@ -17,7 +17,7 @@ Der Bot ändert so nie etwas (kein Entfernen, kein Hinzufügen). Und ist die Nac
 ```rentals-en
 📢 New in the rental bot: it now understands loose wording
 
-💬 You no longer need to know the exact command. "What are we watching at the moment?" shows the overview, "how did the price of house 2 change?" the history, "check for changes" checks right away. This works for overview, stats, check, websites, history and help.
+💬 You no longer need to know the exact command. "What are we watching at the moment?" shows the overview, "how did the price of house 2 change?" the history, "check for changes" checks right away. This works for overview, stats, check, websites, history and help, even several in one message: "show the overview and the history of house 2" is answered one after the other.
 
 The bot never changes anything this way (no removing, no adding). And if the message is just chat, it stays quiet.
 ```
@@ -26,7 +26,7 @@ The bot never changes anything this way (no removing, no adding). And if the mes
 
 - Spec 012 FR21. New kind `command` in the shared classifier call (`free_text.py`),
   limited to `COMMANDS`; `commands._command_from_intent` re-runs `handle_command`
-  with the canonical text. Invalid or unresolvable picks become chatter. Tests in
+  with the canonical text. The model may list several commands (`commands`), run in order; one invalid entry voids all, unresolvable history refs are skipped. Same shape as the chore bot's `actions`, without its confirmation step since nothing is written. Tests in
   `test_listing_commands.py`.
 - Live check with the Mac mini model still owed.
 
