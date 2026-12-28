@@ -65,6 +65,7 @@ The page loads its markdown renderer from cdnjs, so it needs network access.
 | 008 | [rental-llm-page-reading](008-rental-llm-page-reading/spec.md) | LLM fills missing price or availability only with values found on the page; optional headless browser | draft | 0 |
 | 009 | [operations](009-operations/spec.md) | Compose stack, deploy, release changelog broadcast, Signal link monitor, Mac mini LLM host | draft | 0 |
 | 010 | [festival-shift-reminders](010-festival-shift-reminders/spec.md) | New festival bot on the shared number: read the shift plan from a Google Sheet, join with the keyword, claim a name, follow household members, reminders at times you choose, questions on request, swaps written back, data deleted after the festival | draft | 0 |
+| 011 | [rental-rough-period-watch](011-rental-rough-period-watch/spec.md) | Watch a rental for a rough period (month, part of a month, quarter) and several stay lengths; tell the chat when stays are booked or free again; read fewo-direkt with a real browser | approved | 0 |
 
 **Status** is one of `draft` (written, not approved), `approved` (every
 `[NEEDS CLARIFICATION]` resolved and the spec signed off), `planned`, `in
