@@ -22,6 +22,7 @@ INTENTS = (
     "add_once",
     "mark_done",
     "undo_done",
+    "skip_chore",
     "edit_chore",
     "delete_chore",
     "rename_chore",
@@ -118,6 +119,8 @@ Intents and their slots:
 - mark_done: a chore was done. chore, member (only if the message says someone other than the sender did it,
   or that it should be credited to someone else)
 - undo_done: take back the last "done" of a chore. chore
+- skip_chore: skip the coming reminder of a chore once ("this week we don't need it", "diese Woche nicht"); the
+  chore stays and keeps its schedule. chore
 - edit_chore: change a setting of an existing chore. chore, field, value
 - delete_chore: remove a chore. chore
 - rename_chore: chore, new_name

@@ -51,6 +51,13 @@ back during quiet hours, and pauses them while a member is on vacation.
   vacation, not on the day the member returns.
 - **FR12** — The group is told when a member's vacation starts (with open prep
   tasks, if any) and when it ends.
+- **FR13** — `skip <chore>` (`überspringe <Aufgabe>`) skips the coming
+  reminder of a chore once. If the chore is overdue, its reminders stop now; if
+  it is not yet due, the next occurrence passes without a reminder. The schedule
+  then continues normally. A skip is not a completion: it adds no history or
+  stats entry, and `done` clears it. Chores without a schedule cannot be
+  skipped. Free text such as "we don't need the biokiste this week" maps to the
+  same command through the LLM intent `skip_chore`.
 
 ## Acceptance criteria
 
@@ -76,6 +83,9 @@ back during quiet hours, and pauses them while a member is on vacation.
   to that group.
 - **FR11** — A weekly chore due on the Friday that falls inside the vacation
   reminds on the first Friday after it ends.
+- **FR13** — A daily chore left overdue stops reminding after `skip <chore>`
+  and no `chore_logs` row is written. A chore not yet due, skipped, does not
+  remind at its next due time. (`test_skip.py`)
 - **FR12** — The group receives "<name>'s vacation has started" and later
   "… is over".
 

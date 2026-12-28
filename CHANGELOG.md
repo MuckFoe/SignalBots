@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-28 – Chore bot: skip a reminder once
+
+### For the groups
+
+Only the chore bot changed; rental and expense chats get no message.
+
+```chores-de
+📢 Neu beim Aufgaben-Bot: Erinnerung einmal überspringen
+
+⏭️ Muss eine Aufgabe diese Woche nicht gemacht werden (z. B. Biokiste rausstellen)? Schreib „überspringe Biokiste“. Der Bot erinnert diesmal nicht daran und macht danach nach dem normalen Zeitplan weiter. Die Aufgabe bleibt bestehen und zählt nicht als erledigt, die Statistik ändert sich also nicht.
+
+Auch frei: „Biokiste brauchen wir diese Woche nicht“.
+```
+
+```chores-en
+📢 New in the chore bot: skip a reminder once
+
+⏭️ Does a chore not need doing this week (e.g. putting out the organic waste bin)? Type "skip biokiste". The bot won't remind you this time and carries on with the normal schedule afterwards. The chore stays and does not count as done, so the stats don't change.
+
+Or in plain words: "we don't need the biokiste this week".
+```
+
+### Under the hood
+
+- Spec 004 FR13. New column `chores.skipped_at`; `Storage.skip_chore` sets it to
+  the occurrence being skipped (or now, if overdue), `due_reminders` counts from
+  the later of last completion and `skipped_at`, `mark_done` clears it. LLM
+  intent `skip_chore` (same single call). `test_skip.py`.
+- The live check of the free-text phrasing with the Mac mini model is still owed.
+
 ## 2026-12-28 – Rental bot: move a house between trips
 
 ### For the groups

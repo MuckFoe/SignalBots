@@ -113,6 +113,7 @@ class Storage:
             self._ensure_column(conn, "chores", "reminder_at_minutes", "INTEGER")
             self._ensure_column(conn, "chores", "vacation_delay_seconds", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column(conn, "chores", "one_shot", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column(conn, "chores", "skipped_at", "TEXT")
             self._ensure_column(conn, "chores", "count_in_stats", "INTEGER NOT NULL DEFAULT 1")
             self._scope_chore_name_uniqueness(conn)
             conn.execute(
@@ -847,7 +848,8 @@ class Storage:
         with self._connect() as conn:
             row = conn.execute(
                 """
-                SELECT id, name, reminder_schedule, reminder_at_minutes, one_shot, count_in_stats
+                SELECT id, name, reminder_schedule, reminder_at_minutes, one_shot, count_in_stats,
+                       reminder_interval_minutes, created_at, vacation_delay_seconds, skipped_at
                 FROM chores
                 WHERE scope_id = ? AND lower(name) = lower(?)
                 """,
@@ -1706,7 +1708,7 @@ class Storage:
                 conn.execute("DELETE FROM chores WHERE id = ?", (row["id"],))
             else:
                 conn.execute(
-                    "UPDATE chores SET last_reminded_at = NULL, vacation_delay_seconds = 0 WHERE id = ?",
+                    "UPDATE chores SET last_reminded_at = NULL, vacation_delay_seconds = 0, skipped_at = NULL WHERE id = ?",
                     (row["id"],),
                 )
             done_at = conn.execute("SELECT datetime('now') AS done_at").fetchone()["done_at"]
@@ -1719,6 +1721,35 @@ class Storage:
         else:
             prefix = "Saved: "
         return True, f"{prefix}{row['name']} at {done_at} UTC by {self.display_name(scope_id, sender)}."
+
+    def skip_chore(self, scope_id: str, chore_name: str) -> Tuple[str, Optional[datetime]]:
+        """Skip the current occurrence of a chore: no reminder for it, the schedule carries on.
+
+        Returns (status, skipped_due) with status "ok", "not_found" or "no_schedule".
+        """
+        row = self._find_chore_case_insensitive(scope_id, chore_name)
+        if row is None:
+            return "not_found", None
+        schedule = schedule_from_storage(row["reminder_schedule"], row["reminder_interval_minutes"])
+        if schedule is None or row["reminder_schedule"] == "none":
+            return "no_schedule", None
+        with self._connect() as conn:
+            last_done_at = conn.execute(
+                "SELECT MAX(done_at) AS d FROM chore_logs WHERE chore_id = ?", (row["id"],)
+            ).fetchone()["d"]
+            base_timestamp = last_done_at or row["created_at"]
+            if row["skipped_at"] and row["skipped_at"] > base_timestamp:
+                base_timestamp = row["skipped_at"]
+            base_time = parse_db_datetime(base_timestamp) + timedelta(seconds=row["vacation_delay_seconds"])
+            next_due = next_due_at(base_time, schedule, row["reminder_at_minutes"], tz_name=self.get_timezone(scope_id))
+            # A future occurrence is the one being skipped; an overdue one is skipped from now.
+            skip_from = max(next_due, datetime.utcnow())
+            conn.execute(
+                "UPDATE chores SET skipped_at = ?, last_reminded_at = NULL, vacation_delay_seconds = 0 WHERE id = ?",
+                (skip_from.strftime("%Y-%m-%d %H:%M:%S"), row["id"]),
+            )
+            conn.commit()
+        return "ok", next_due
 
     def undo_last_done(self, scope_id: str, chore_name: str) -> Tuple[bool, str]:
         row = self._find_chore_case_insensitive(scope_id, chore_name)
@@ -1854,6 +1885,7 @@ class Storage:
                 SELECT c.id, c.scope_id, c.name, c.reminder_interval_minutes, c.reminder_schedule,
                        c.requires_confirmation, c.repeat_reminder_minutes, c.repeat_reminder_schedule,
                        c.created_at, c.last_reminded_at, c.reminder_at_minutes, c.vacation_delay_seconds,
+                       c.skipped_at,
                        (SELECT MAX(l.done_at) FROM chore_logs l WHERE l.chore_id = c.id) AS last_done_at
                 FROM chores c
                 WHERE (c.reminder_interval_minutes > 0 OR c.reminder_schedule != '')
@@ -1876,6 +1908,8 @@ class Storage:
             pause_seconds = row["vacation_delay_seconds"] + active_pause_cache[scope_id]
             requires_confirmation = row["requires_confirmation"] == 1
             base_timestamp = row["last_done_at"] or row["created_at"]
+            if row["skipped_at"] and row["skipped_at"] > base_timestamp:
+                base_timestamp = row["skipped_at"]
             base_time = parse_db_datetime(base_timestamp)
             if pause_seconds > 0:
                 base_time = base_time + timedelta(seconds=pause_seconds)

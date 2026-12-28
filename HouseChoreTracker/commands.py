@@ -69,6 +69,7 @@ TEXT = {
             "- 📋 list · list extend\n"
             "- ✅ done <chore> [for <person>]\n"
             "- ↩️ undo done <chore>\n"
+            "- ⏭️ skip <chore>  (no reminder this time)\n"
             "- 👤 name <your name>\n\n"
             "Manage chores:\n"
             "- ➕ add  (step by step)\n"
@@ -283,6 +284,9 @@ TEXT = {
         "timezone_usage": "Usage: admin timezone Europe/Berlin (also: berlin, utc, london, paris, …)",
         "usage_done": "Usage: done <chore> [for <person>]",
         "usage_undo_done": "Usage: undo done <chore>",
+        "usage_skip": "Usage: skip <chore>, e.g. skip bins",
+        "skip_saved": "⏭️ Skipped '{name}' this time. The next reminder follows the normal schedule.",
+        "skip_no_schedule": "'{name}' has no schedule, so there is nothing to skip.",
         "undo_done_saved": "↩️ Undid the last completion of '{name}'.",
         "undo_done_missing": "There is no completion of '{name}' to undo.",
         "usage_add": "Usage: add <name> <schedule>, e.g. add dishes every day · without a schedule: todo buy milk",
@@ -492,6 +496,7 @@ TEXT = {
         "llm_summary_stats_off": "not counted in the stats",
         "llm_summary_done": "Mark '{name}' as done",
         "llm_summary_done_for": "Mark '{name}' as done by {member}",
+        "llm_summary_skip": "Skip '{name}' this time",
         "llm_summary_undo": "Undo the last 'done' of '{name}'",
         "llm_summary_rename": "Rename '{name}' to '{new_name}'",
         "llm_summary_set_name": "Save your name as '{name}'",
@@ -518,6 +523,7 @@ TEXT = {
             "- 📋 liste · liste erweitert\n"
             "- ✅ erledigt <Aufgabe> [für <Person>]\n"
             "- ↩️ rückgängig <Aufgabe>\n"
+            "- ⏭️ überspringe <Aufgabe>  (diesmal keine Erinnerung)\n"
             "- 👤 name <dein Name>\n\n"
             "Aufgaben verwalten:\n"
             "- ➕ aufgabe  (Schritt für Schritt)\n"
@@ -733,6 +739,9 @@ TEXT = {
         "timezone_usage": "So geht's: admin zeitzone Europe/Berlin (auch möglich: berlin, utc, london, paris, …)",
         "usage_done": "So geht's: erledigt <Aufgabe> [für <Person>]",
         "usage_undo_done": "So geht's: rückgängig <Aufgabe>",
+        "usage_skip": "So geht's: überspringe <Aufgabe>, z.B. überspringe Biokiste",
+        "skip_saved": "⏭️ '{name}' wird diesmal übersprungen. Die nächste Erinnerung kommt nach dem normalen Zeitplan.",
+        "skip_no_schedule": "'{name}' hat keinen Zeitplan, da gibt es nichts zu überspringen.",
         "undo_done_saved": "↩️ Letzte Erledigung von '{name}' rückgängig gemacht.",
         "undo_done_missing": "Für '{name}' gibt es keine Erledigung, die rückgängig gemacht werden kann.",
         "usage_add": "So geht's: aufgabe <Name> <Zeitplan>, z.B. aufgabe Geschirr jeden Tag · ohne Termin: todo Milch kaufen",
@@ -943,6 +952,7 @@ TEXT = {
         "llm_summary_stats_off": "zählt nicht in der Statistik",
         "llm_summary_done": "'{name}' als erledigt markieren",
         "llm_summary_done_for": "'{name}' als erledigt von {member} markieren",
+        "llm_summary_skip": "'{name}' diesmal überspringen",
         "llm_summary_undo": "Letztes 'erledigt' von '{name}' zurücknehmen",
         "llm_summary_rename": "'{name}' in '{new_name}' umbenennen",
         "llm_summary_set_name": "Deinen Namen als '{name}' speichern",
@@ -2209,6 +2219,7 @@ def _action_label(action_type: str, language: str) -> str:
             "set_reminder_time": "changed reminder time",
             "set_schedule": "changed schedule",
             "undo_done": "undid completion",
+            "skip_chore": "skipped chore",
         },
         "de": {
             "add_admin": "Admin hinzugefügt",
@@ -2227,6 +2238,7 @@ def _action_label(action_type: str, language: str) -> str:
             "set_reminder_time": "Erinnerungszeit geändert",
             "set_schedule": "Zeitplan geändert",
             "undo_done": "Erledigung rückgängig gemacht",
+            "skip_chore": "Aufgabe übersprungen",
         },
     }
     return labels.get(language, labels["en"]).get(action_type, action_type)
@@ -3014,6 +3026,7 @@ COMMAND_HINTS = {
 _BARE_COMMAND_USAGE = {
     **dict.fromkeys(("done", "erledigt"), "usage_done"),
     **dict.fromkeys(("undo", "undo done", "revoke", "revoke done", "rueckgaengig", "rückgängig"), "usage_undo_done"),
+    **dict.fromkeys(("skip", "überspringe", "ueberspringe", "überspringen", "ueberspringen"), "usage_skip"),
     **dict.fromkeys(("rename", "change chore", "umbenennen"), "usage_change"),
     **dict.fromkeys(("schedule", "due", "zeitplan", "faelligkeit", "fälligkeit"), "usage_schedule"),
     **dict.fromkeys(("reminder", "repeat", "remind", "erinnerung", "wiederholen"), "usage_repeat"),
@@ -3086,6 +3099,7 @@ _LLM_COMMANDS = {
     "done": {"en": "done {chore}", "de": "erledigt {chore}"},
     "done_for": {"en": "done {chore} for {member}", "de": "erledigt {chore} für {member}"},
     "undo": {"en": "undo {chore}", "de": "rückgängig {chore}"},
+    "skip": {"en": "skip {chore}", "de": "überspringe {chore}"},
     "delete": {"en": "delete {chore}", "de": "lösche {chore}"},
     "rename": {"en": "rename {chore} -> {new_name}", "de": "umbenennen {chore} -> {new_name}"},
     "set_name": {"en": "name {name}", "de": "name {name}"},
@@ -3530,7 +3544,7 @@ def _llm_plan_action(
         )
         return _llm_ok(plan, summary, [*names, name])
 
-    if intent in {"mark_done", "undo_done", "delete_chore", "rename_chore", "edit_chore"}:
+    if intent in {"mark_done", "undo_done", "skip_chore", "delete_chore", "rename_chore", "edit_chore"}:
         raw_chore = (slots.get("chore") or "").strip()
         chore = _canonical_in(names, raw_chore)
         if chore is None:
@@ -3555,6 +3569,9 @@ def _llm_plan_action(
         if intent == "undo_done":
             plan = {"type": "command", "command": _llm_command(language, "undo", chore=chore)}
             return _llm_ok(plan, _text(language, "llm_summary_undo", name=chore), names)
+        if intent == "skip_chore":
+            plan = {"type": "command", "command": _llm_command(language, "skip", chore=chore)}
+            return _llm_ok(plan, _text(language, "llm_summary_skip", name=chore), names)
         if intent == "delete_chore":
             plan = {"type": "command", "command": _llm_command(language, "delete", chore=chore)}
             return _llm_ok(plan, _text(language, "llm_summary_delete", name=chore), [n for n in names if n != chore])
@@ -3668,7 +3685,7 @@ def _llm_handle_intent(
         )
         return reply, intent
     if code == "no_chore":
-        command_key = "undo" if intent == "undo_done" else "done"
+        command_key = {"undo_done": "undo", "skip_chore": "skip"}.get(intent, "done")
         return _llm_which_chore(storage, scope_id, language, command_key), f"{intent}:no_chore"
     if code == "no_member":
         return result["reason"], f"{intent}:no_member"
@@ -4509,6 +4526,19 @@ def handle_command(
         if "No completion" in msg:
             return _text(language, "undo_done_missing", name=undo_name)
         return _text(language, "not_found", name=undo_name)
+
+    skip_name = _strip_prefixed_value(
+        command_text, ("skip ", "überspringe ", "ueberspringe ", "überspringen ", "ueberspringen ")
+    )
+    if skip_name:
+        canonical_name = _canonical_chore_name(storage, scope_id, skip_name)
+        if canonical_name is None:
+            return _text(language, "not_found", name=skip_name)
+        status, _due = storage.skip_chore(scope_id, canonical_name)
+        if status == "ok":
+            storage.log_action(scope_id, sender, "skip_chore", canonical_name)
+            return _text(language, "skip_saved", name=canonical_name)
+        return _text(language, "skip_no_schedule", name=canonical_name)
 
     done_name = _strip_prefixed_value(command_text, ("done ", "erledigt "))
     if done_name:
