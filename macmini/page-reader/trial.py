@@ -28,7 +28,7 @@ ZONE = ZoneInfo("Europe/Berlin")
 FIRST_HOUR, LAST_HOUR = 7, 23
 MIN_GAP = 5 * 60
 # Wordings known so far. A page without them is saved anyway: that is how we learn the others.
-WORDINGS = ["Deine Daten sind verfügbar", "kein Check-in möglich"]
+WORDINGS = ["Deine Daten sind verfügbar", "kein Check-in möglich", "Mindestaufenthalt"]
 COLUMNS = ["number", "time", "url", "check_in", "nights", "guests", "outcome", "refused_requests", "matched", "seconds"]
 
 

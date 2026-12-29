@@ -108,6 +108,12 @@ class RefusalCountTest(unittest.TestCase):
         self.assertFalse(reader.is_refusal(own, "image", 403))
         self.assertFalse(reader.is_refusal("https://ads.example.com/x", "fetch", 403))
 
+    def test_log_names_the_graphql_operation(self):
+        self.assertEqual(reader.operation_name('{"operationName": "PropertyRatesDateSelector"}'), " (PropertyRatesDateSelector)")
+        self.assertEqual(reader.operation_name('[{"operationName": "A"}, {"operationName": "B"}, 3]'), " (A, B)")
+        for body in (None, "", "not json", "{}", '{"operationName": 5}'):
+            self.assertEqual(reader.operation_name(body), "")
+
 
 class AllowedUrlTest(unittest.TestCase):
     def test_allowed(self):

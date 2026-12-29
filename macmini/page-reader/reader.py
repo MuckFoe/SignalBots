@@ -64,6 +64,17 @@ def is_refusal(url: str, resource_type: str, status: int) -> bool:
     return status in REFUSED_STATUS and resource_type in ("xhr", "fetch") and _on_site(urlsplit(url).hostname)
 
 
+def operation_name(post_data: str | None) -> str:
+    """The GraphQL operation a refused request asked for, so the log says which one it was."""
+    try:
+        body = json.loads(post_data or "")
+    except ValueError:
+        return ""
+    names = [item.get("operationName") for item in (body if isinstance(body, list) else [body]) if isinstance(item, dict)]
+    names = [name for name in names if isinstance(name, str) and name]
+    return f" ({', '.join(names)})" if names else ""
+
+
 def decline_cookies(page) -> None:
     for button in (page.locator(DECLINE_SELECTOR).first, page.get_by_role("button", name=DECLINE_TEXT).first):
         try:
@@ -85,6 +96,8 @@ class ChromePage:
     def _on_response(self, response) -> None:
         if is_refusal(response.url, response.request.resource_type, response.status):
             self.refused += 1
+            logger.warning("Refused request: HTTP %s %s %s%s", response.status, response.request.method,
+                           response.url, operation_name(response.request.post_data))
 
     @property
     def url(self) -> str:
