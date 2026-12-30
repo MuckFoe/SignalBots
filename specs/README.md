@@ -66,6 +66,7 @@ The page loads its markdown renderer from cdnjs, so it needs network access.
 | 009 | [operations](009-operations/spec.md) | Compose stack, deploy, release changelog broadcast, Signal link monitor, Mac mini LLM host | draft | 0 |
 | 010 | [festival-shift-reminders](010-festival-shift-reminders/spec.md) | New festival bot on the shared number: read the shift plan from a Google Sheet, join with the keyword, claim a name, follow household members, reminders at times you choose, questions on request, swaps written back, data deleted after the festival | draft | 0 |
 | 011 | [rental-rough-period-watch](011-rental-rough-period-watch/spec.md) | Watch a rental for a rough period (month, part of a month, quarter) and several stay lengths; tell the chat when stays are booked or free again; read fewo-direkt with a real browser | approved | 0 |
+| 015 | [rental-page-reading-tiers](015-rental-page-reading-tiers/spec.md) | Read rental pages the gentlest way that works: official API, then an ordinary visible browser, then a last-resort browser that passes bot checks; sticky 7-day fallback after a refusal; caps of 1 load/site/hour (ordinary) and 6/site/day, 2 h apart (last resort); pause a site and tell the operator by Signal after repeated refusals | approved | 0 |
 
 **Status** is one of `draft` (written, not approved), `approved` (every
 `[NEEDS CLARIFICATION]` resolved and the spec signed off), `planned`, `in
