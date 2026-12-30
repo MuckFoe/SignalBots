@@ -83,10 +83,13 @@ compares stays, not single days.
 
 ## Non-functional requirements
 
-- **Gentle** – at most 100 page loads a day per website across all chats, one at
-  a time, between 07:00 and 23:00 German time, at random gaps of at least
-  5 minutes. New watches come first, then free stays, then the longest
-  unchecked.
+- **Gentle** – page loads per website across all chats follow spec 015's caps:
+  one at a time, between 07:00 and 23:00 German time, at most one ordinary load
+  an hour (about 17 a day) plus spec 015's last-resort loads. New watches come
+  first, then free stays, then the longest unchecked. The trial (2026-12-30)
+  showed that faster loads are refused. A full check of a long period can
+  therefore take weeks (the third quarter with 7 and 14 nights for two rentals:
+  about 3 weeks). The user accepted this on 2026-12-31.
 - **Quiet hours** – no message from FR8–FR11, FR15 or FR17 between 22:00 and
   08:00 German time; it waits until 08:00.
 - **Privacy** – the site gets only the rental, dates and guest count. No
@@ -141,8 +144,8 @@ compares stays, not single days.
   the rental is not read again.
 - **FR18** – Given a link to an owner's own website, when a member answers
   "Oktober", then the bot says it needs exact dates for this site.
-- **Gentle** – Given 150 stays due on one site, then one day loads at most 100
-  pages, never two within 5 minutes.
+- **Gentle** – Given 150 stays due on one site, then no two ordinary loads are
+  less than an hour apart, and none falls outside 07:00–23:00.
 - **Quiet hours** – Given a change seen at 22:30, then its message goes out at
   08:00.
 

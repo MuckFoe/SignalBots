@@ -17,8 +17,9 @@ Since then some tasks are partly done, and the trial changed the pace.
 
 **Questions for the user (no answer yet):**
 
-- **Pace.** The spec's "Gentle" rule (100 loads a day, at least 5 minutes apart)
-  is refused by fewo-direkt. Twelve loads an hour got 429s, and one an hour worked.
+- ~~**Pace.**~~ **Decided 2026-12-31: the user accepts the slow full check.**
+  Spec "Gentle", plan and task 10 now follow spec 015's caps. Was: the spec's
+  "Gentle" rule (100 loads a day, at least 5 minutes apart) is refused by fewo-direkt. Twelve loads an hour got 429s, and one an hour worked.
   Spec 015 caps an ordinary load at one per site an hour, 07:00–23:00, so about
   17 a day, plus at most 6 last-resort loads. That changes how long a full check takes:
   October, 7 nights, both rentals = 48 stays, about 3 days. The third quarter

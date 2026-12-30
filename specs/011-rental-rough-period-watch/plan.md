@@ -11,7 +11,9 @@ Plan for `spec.md` (approved 2026-12-28). Written 2026-12-28.
 | fewo-direkt calendar | Does not mark booked days, so stays must be asked for one by one |
 | Mac mini | Never sleeps, user logged in automatically, `uv` present, Chrome **not** installed |
 
-**Not known yet:** whether the site keeps answering about 100 loads a day; its
+**Settled by the trial (2026-12-30):** fewo-direkt refuses twelve loads an hour
+and answers one an hour, so the pace is spec 015's caps, not 100 a day; the user
+accepted slow full checks (2026-12-31). **Not known yet:** its
 wording for a booked stay and for a stay below the minimum length; whether
 HomeToGo's API answers today. Step 0 settles these before anything is built.
 
@@ -158,12 +160,14 @@ when an add starts, since a cold start takes about 24 s.
 confirm. ISO dates take today's path. A plain "Oktober", "10/2027", "Ende
 Oktober", "Sept–Okt" or "Q3" is read by rules; everything else goes to the LLM.
 The confirmation shows first and last day, lengths, guests, number of stays and
-about how many days a full check takes (stays on that site / 100, rounded up).
+about how many days a full check takes (stays on that site / the site's loads a
+day under spec 015's caps, about 17, rounded up).
 "No" returns to the dates question.
 
 **Checking.** One loop per site, 07:00–23:00 `Europe/Berlin` (the container
-clock is UTC; add `tzdata`). The gap is the time left divided by the loads left,
-times a random 0.5–1.5, at least 5 minutes. Order: stays never answered and exact
+clock is UTC; add `tzdata`). When a load may happen is decided by spec 015's
+`page_tiers.next_slot` (one ordinary load per site an hour); the spec 007 watcher's
+`browser_sites` loop already works this way. Order: stays never answered and exact
 watches due today, then free stays, then the oldest. The daily count comes from
 `page_loads`, so a restart does not reset it.
 

@@ -27,7 +27,7 @@ touches a live site or the live model.
 - [x] **1** — Page reader service
 - [x] **2** — Trial script and Mac mini setup
 - [x] **3** — Run the one-day trial: go or no-go (go, 2026-12-30; see notes)
-- [ ] **4** — `[P]` Read periods and lengths by rules, list the stays
+- [x] **4** — `[P]` Read periods and lengths by rules, list the stays
 - [ ] **5** — `[P]` Tables and storage functions
 - [ ] **6** — `[P]` fewo-direkt adapter
 - [ ] **7** — `[P]` LLM client takes any schema
@@ -155,9 +155,9 @@ touches a live site or the live model.
 - **Plan:** `stay_checker.py` (`next_stay`, `next_gap`), Behaviour (Checking). **Spec:** FR7, FR12, FR14, Gentle.
 - **Files:** `HouseRentalTracker/stay_checker.py`, `HouseRentalTracker/test_stay_checker.py`
 - **Depends on:** 5
-- **Do:** order, daily limit, random gaps, day window in German time, site closed after a refusal.
+- **Do:** order, and the pace through spec 015's `page_tiers` caps (not an own daily limit or random gaps), day window in German time, site closed after a refusal.
 - **Acceptance** (fixed clock, seeded randomness):
-  - *Gentle — Given 150 stays due on one site, then one day loads at most 100 pages, never two within 5 minutes*, none outside 07:00–23:00, also after a restart at noon and on the days the clocks change.
+  - *Gentle — Given 150 stays due on one site, then no two ordinary loads are less than an hour apart* (spec 015's caps), none outside 07:00–23:00, also after a restart at noon and on the days the clocks change.
   - Never answered stays come first, then free ones, then the oldest; a stay with an arrival in the past is never picked.
   - *FR12* — an exact fewo-direkt rental is picked once a day.
   - *FR14 — Given the site refuses the third load of a day, then there is no fourth load that day*; other sites go on.
