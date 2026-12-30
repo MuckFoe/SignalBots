@@ -1,0 +1,27 @@
+# Title: Notes, corrections and questions in everyday German (group, LLM)
+@needs llm
+@chat group wg
+@setup tom de
+
+tom: hinzufügen https://haus-am-see.example/objekt/4711 2027-05-01 2027-05-08 6
+tom: ja
+  ~ ✅ Unterkunft hinzugefügt
+tom: kurze Info zum Haus am See: es gibt keinen Fernseher
+  ~ Notiz gespeichert
+  !~ note:
+nina: wie viele Schlafzimmer hat das Haus am See?
+  ~ 4
+nina: laut Vermieterin sind es nur 3 Schlafzimmer, nicht 4
+  ~ Notiz
+nina: wie viele Schlafzimmer hat das Haus am See?
+  ~ 3
+tom: gibt es dort einen Fernseher?
+  ~ keinen Fernseher
+tom: vergesst das mit dem Fernseher, war ein anderes Haus
+  ~ entfernt
+tom: was wisst ihr alles über das Haus am See?
+  ~ Schlafzimmer: 3
+  !~ Fernseher
+  !~ note:
+nina: Notiz für Haus 5: Pool vorhanden
+  !~ Haus am See mit Steg

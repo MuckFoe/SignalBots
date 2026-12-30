@@ -10,6 +10,7 @@ from typing import Dict, Optional
 from dotenv import load_dotenv
 from flask import Flask, request
 
+import browser_sites
 import operator_alert
 from bot_registry import runtime_bot_id
 from commands import (
@@ -38,6 +39,7 @@ WHATSAPP_API_URL = os.getenv("WHATSAPP_API_URL", "http://whatsapp-api:3000").str
 WHATSAPP_API_KEY = os.getenv("WHATSAPP_API_KEY", "").strip()
 DATABASE_PATH = os.getenv("DATABASE_PATH", "rentals.db").strip()
 POLL_TIMES = os.getenv("POLL_TIMES", "08:00,20:00").strip()
+BROWSER_TICK_SECONDS = 300  # the loader looks every 5 min; spec 015's caps decide whether it loads
 
 if not SIGNAL_BOT_NUMBER:
     raise RuntimeError("SIGNAL_BOT_NUMBER is required in environment variables.")
@@ -130,18 +132,26 @@ def _run_poll(pass_scheduled: bool = False) -> None:
         storage.set_poll_state("last_scheduled_poll_key", _poll_slot_key(now))
 
     _announce_ended_trips()
-    outcomes = poller.poll_all()
+    _report(poller.poll_all())
+
+
+def _report(outcomes, asked_scopes=(), first_read=False) -> None:
+    """Tell each chat what a check found: changes, unreadable sites, requirement results.
+
+    `asked_scopes` asked for this check by hand (browser_sites): they get the result even unchanged.
+    `first_read` is only informational: each outcome carries its own first_read flag.
+    """
     for outcome in outcomes:
         row, changed, result = outcome
-        if changed:
+        if changed or row["scope_id"] in asked_scopes:
             _notify_scope(
                 row["scope_id"],
                 format_change_message(storage, row["scope_id"], row["label"], result, outcome.target,
-                                      getattr(outcome, "first_read", False)),
+                                      getattr(outcome, "first_read", False), changed=changed),
             )
         if getattr(outcome, "unreadable", 0):
             _notify_scope(row["scope_id"], format_unreadable_message(storage, row["scope_id"], row, outcome.unreadable))
-    # Spec 014 FR15: requirement results that changed with tonight's read.
+    # Spec 014 FR15: requirement results that changed with this read.
     try:
         alerts = requirement_check.after_poll(storage, outcomes)
     except Exception:
@@ -156,6 +166,19 @@ def _announce_ended_trips() -> None:
     for trip in trip_planner.ended_trips_to_announce(storage, today):
         _notify_scope(trip.scope_id, format_trip_over_message(storage, trip.scope_id, trip))
         trip_planner.mark_ended_notified(storage, trip.scope_id, trip.id, today)
+
+
+def _run_browser_loop() -> None:
+    """Spec 015 on the watcher: read the sites only a browser can read, at their pace."""
+    if not browser_sites.enabled():
+        app.logger.info("Browser reads off: PAGE_READER_URL or PAGE_READER_TOKEN is not set.")
+        return
+    while True:
+        try:
+            browser_sites.tick(storage, poller, browser_sites.now(), _report, signal_client=signal)
+        except Exception as exc:
+            app.logger.exception("Browser read loop error: %s", exc)
+        time.sleep(BROWSER_TICK_SECONDS)
 
 
 def _run_poll_loop() -> None:
@@ -264,6 +287,8 @@ if __name__ == "__main__":
     port = int(os.getenv("BOT_PORT", "5001"))
     send_thread = threading.Thread(target=_run_signal_send_loop, daemon=True)
     poll_thread = threading.Thread(target=_run_poll_loop, daemon=True)
+    browser_thread = threading.Thread(target=_run_browser_loop, daemon=True)
     send_thread.start()
     poll_thread.start()
+    browser_thread.start()
     app.run(host=host, port=port)

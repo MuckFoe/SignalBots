@@ -19,18 +19,19 @@ logger = logging.getLogger(__name__)
 # kind -> description shown to the model. Spec 013 adds its trip kinds here.
 KINDS: dict[str, str] = {
     "chatter": "not about a tracked rental listing, or unclear",
-    "question": "asks something about a tracked listing",
-    "add_note": "a member records a fact or remark about a listing",
+    "question": "asks something about a tracked listing; with one listing in the chat, \"there\", \"dort\", \"da\" or \"the house\" mean that one",
+    "add_note": "a member records a fact about one of the chat's tracked listings (a remark about some other house, e.g. a relative's or last year's, and a mere opinion like \"is ugly\" are chatter; with one listing in the chat a fact naming no house is about that one)",
     "change_note": "a member corrects an earlier note about a listing",
-    "remove_note": "a member removes an earlier note about a listing",
+    "remove_note": "a member removes an earlier note about a listing (never the listing itself)",
+    "remove_listing": "asks to stop tracking one of the chat's listings, e.g. \"throw out the chalet\", \"das Haus am See brauchen wir nicht mehr\" (listing_ref)",
     "show_file": "asks what is known about one named listing (asking what is tracked overall is command overview)",
     # a message that means one of the bot's plain commands but is not worded as one
     # spec 013 FR10: a link in the message means a new listing to track (the link is read from the text, not the model)
     "add_listing": "asks the bot to track a new listing whose link is in the message (trips = the trips it is for, if named; start, end and guests = the stay the message gives, if any)",
-    "command": "wants one of the bot's commands: set command to overview (list of listings/trips), stats (own stats), check (look for changes now; also a question whether prices or availability changed, e.g. \"any news on the prices?\", \"hat sich bei den Preisen was getan?\"), websites (supported sites), history (price history of listing_ref) or help",
+    "command": "wants one of the bot's commands: set command to overview (list of listings/trips), stats (own stats), check (look for changes now; also a question whether prices or availability changed, e.g. \"any news on the prices?\", \"hat sich bei den Preisen was getan?\", \"gibt's was Neues beim Chalet?\"), websites (supported sites), history (price history of listing_ref) or help",
     # spec 013: trips (a trip is a named holiday with dates, guests and a start address)
     "trip_new": "creates a trip (trip = its name; optional start/end dates, guests, address)",
-    "trip_change": "changes a trip (trip = existing name; any of new_name, start+end, guests, address)",
+    "trip_change": "changes a trip (trip = existing name; any of new_name, start+end, guests, address); \"we're 8 now\" changes guests, and with one trip in the chat a change naming no trip is about that one",
     "trip_delete": "deletes a trip (trip = existing name)",
     "trip_show": "asks which trips exist (trip null) or for the listings of one trip (trip = name)",
     "trip_assign": "puts a listing into one or more trips (listing_ref, trips)",
@@ -123,7 +124,7 @@ def _messages(message: str, chat_lang: str, context: Context | None = None) -> l
     )
     if context is not None:
         system += (
-            "\nTrip kinds may add: \"trip\" (one trip name), \"trips\" (list of trip names), \"new_name\", "
+            "\nTrip kinds and add_listing may add: \"trip\" (one trip name), \"trips\" (list of trip names), \"new_name\", "
             "\"start\" and \"end\" (yyyy-mm-dd; for a vague period like \"sometime in 2027\" the first and last day of it, plus \"skip_months\": the month numbers 1-12 the member rules out, e.g. [5,6,7] for \"not May, June, July\"), \"guests\" (number), \"address\", \"no_trip\" (true), "
             "\"requirement\" (the requirement's name as the member wrote it, e.g. \"Sauna\", \"bedrooms\"), "
             "\"condition\" (the rest of the requirement as written, e.g. \"at least 5\"; null for a plain yes/no need). "

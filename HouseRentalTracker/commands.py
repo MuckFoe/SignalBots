@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import requests
 
@@ -10,6 +10,8 @@ from bot_registry import load_bot_registry, runtime_bot_id
 from drive_time import format_drive_time
 from poller import Poller
 import action_plan
+import browser_sites
+import stay_text
 import free_text
 import listing_name
 import listing_resolver
@@ -33,6 +35,7 @@ from utils import (
     normalize_url,
     nights_between,
     parse_date,
+    yes_no,
 )
 
 SUPPORTED_LANGUAGES = {"en", "de"}
@@ -114,6 +117,11 @@ TEXT = {
             "Reply: yes, no or cancel. Another name: name <new name>"
         ),
         "added": "✅ Rental added: {label}.",
+        "price_later": "⏳ '{label}': I read price and availability on this website slowly, one stay at a time. You'll get them {when}.",
+        "price_paused": "⚠️ I can't check '{label}' on its website right now. Here is the link: {url}",
+        "at_today": "around {time}",
+        "at_tomorrow": "tomorrow around {time}",
+        "at_day": "on {day} around {time}",
         "already_exists": "A rental called '{label}' already exists.",
         "removed": "🗑️ Rental removed: {label}.",
         "not_found": "⚠️ The rental '{label}' was not found.",
@@ -141,6 +149,12 @@ TEXT = {
         ),
         "poll_first": (
             "🆕 First check of '{label}' for these dates:\n"
+            "- availability: {availability}\n"
+            "- price per night: {night_price}\n"
+            "- total price: {total_price}"
+        ),
+        "poll_same": (
+            "✅ '{label}' checked now, no change:\n"
             "- availability: {availability}\n"
             "- price per night: {night_price}\n"
             "- total price: {total_price}"
@@ -233,6 +247,11 @@ TEXT = {
             "Antworte: ja, nein oder abbrechen. Anderer Name: name <neuer Name>"
         ),
         "added": "✅ Unterkunft hinzugefügt: {label}.",
+        "price_later": "⏳ '{label}': Preis und Verfügbarkeit lese ich auf dieser Webseite langsam, eine Abfrage nach der anderen. Du bekommst sie {when}.",
+        "price_paused": "⚠️ '{label}' kann ich auf der Webseite gerade nicht prüfen. Hier ist der Link: {url}",
+        "at_today": "gegen {time} Uhr",
+        "at_tomorrow": "morgen gegen {time} Uhr",
+        "at_day": "am {day} gegen {time} Uhr",
         "already_exists": "Eine Unterkunft mit dem Namen '{label}' gibt es schon.",
         "removed": "🗑️ Unterkunft entfernt: {label}.",
         "not_found": "⚠️ Die Unterkunft '{label}' wurde nicht gefunden.",
@@ -263,6 +282,12 @@ TEXT = {
         "unreadable_notice": (
             "⚠️ '{label}' ließ sich bei den letzten {n} Prüfungen nicht lesen. Die Werte sind vom {checked}.\n"
             "Gibt es das Inserat nicht mehr, entferne es mit: entfernen {label}"
+        ),
+        "poll_same": (
+            "✅ '{label}' gerade geprüft, keine Änderung:\n"
+            "- Verfügbarkeit: {availability}\n"
+            "- Preis pro Nacht: {night_price}\n"
+            "- Gesamtpreis: {total_price}"
         ),
         "poll_change": (
             "📢 Änderung bei '{label}':\n"
@@ -425,12 +450,7 @@ def _is_cancel(text: str) -> bool:
 
 
 def _confirmation_answer(text: str) -> bool | None:
-    cleaned = text.strip().lower()
-    if cleaned in {"yes", "y", "ja", "j"}:
-        return True
-    if cleaned in {"no", "n", "nein", "cancel", "abbrechen", "stop"}:
-        return False
-    return None
+    return yes_no(text)
 
 
 def _language_from_command(text: str) -> str | None:
@@ -555,7 +575,8 @@ def _format_listing_block(row, idx: int, origin_name: str, language: str) -> str
         origin=origin_name,
         drive=format_drive_time(row["drive_minutes"], row["drive_km"], language),
         bedrooms=_format_optional_int(row["bedrooms"], language),
-        bathrooms=str(row["bathrooms"]) if row["bathrooms"] is not None else ("n/a" if language == "en" else "k.A."),
+        bathrooms=(f"{row['bathrooms']:g}" if isinstance(row["bathrooms"], float) else str(row["bathrooms"]))
+        if row["bathrooms"] is not None else ("n/a" if language == "en" else "k.A."),
         rating=_format_rating(row["rating"], row["review_count"], language),
         checked=row["last_checked_at"] or ("never" if language == "en" else "nie"),
         changed=row["last_changed_at"] or ("never" if language == "en" else "nie"),
@@ -611,11 +632,12 @@ def format_trip_over_message(storage: Storage, scope_id: str, trip) -> str:
 
 
 def format_change_message(storage: Storage, scope_id: str, label: str, result: ScrapeResult, target=None,
-                          first_read: bool = False) -> str:
+                          first_read: bool = False, changed: bool = True) -> str:
+    """The values a check found. `changed=False`: a check someone asked for that found nothing new."""
     language = storage.get_language(scope_id)
     text = _text(
         language,
-        "poll_first" if first_read else "poll_change",
+        "poll_first" if first_read else ("poll_change" if changed else "poll_same"),
         label=label,
         availability=format_availability(result.available, language),
         night_price=format_money(result.price_per_night, result.currency, language),
@@ -788,6 +810,11 @@ def _try_start_quick_add(
     )
 
 
+def _not_an_answer(text: str) -> bool:
+    """No number at all and three words or more: not a date or a guest count, but something else."""
+    return not re.search(r"\d", text) and len(text.split()) >= 3
+
+
 def _handle_pending_add(
     storage: Storage,
     registry: ScraperRegistry,
@@ -818,6 +845,8 @@ def _handle_pending_add(
         return renamed
 
     step = pending["step"]
+    if step in ("check_in", "check_out", "guests") and _not_an_answer(text) and yes_no(text) is None:
+        return None  # "der Vermieter sagt, Hunde sind ok": a normal message; the add keeps waiting
     if step == "url":
         if not _looks_like_url(text):
             return _text(language, "invalid_url")
@@ -844,7 +873,17 @@ def _handle_pending_add(
     if step == "check_in":
         check_in = parse_date(text)
         if check_in is None:
-            return _text(language, "invalid_date")
+            start, end, guests = stay_text.stay_from_text(text, date.today())
+            if start is None:
+                return _text(language, "invalid_date")
+            # "5.6. bis 19.6.2027, 10 Leute": the whole stay in one answer
+            storage.update_pending_listing_add(
+                scope_id, sender, "guests", url=pending["url"], label=pending["label"],
+                check_in=format_date(start), check_out=format_date(end), adapter_id=pending["adapter_id"],
+            )
+            if guests is None:
+                return _text(language, "add_guests")
+            return _handle_pending_add(storage, registry, poller, str(guests), sender, scope_id, language)
         storage.update_pending_listing_add(
             scope_id,
             sender,
@@ -912,6 +951,8 @@ def _handle_pending_add(
     if step == "confirm":
         answer = _confirmation_answer(text)
         if answer is None:
+            if _not_an_answer(text):
+                return None  # something else; the add keeps waiting for its yes
             return _text(language, "confirm_expected")
         storage.clear_pending_listing_add(scope_id, sender)
         if not answer:
@@ -948,10 +989,32 @@ def _handle_pending_add(
         if new_row is not None:
             poller.record_page_facts(scope_id, new_row["id"], result)
             added += trip_handlers.finish_add(storage, scope_id, sender, new_row["id"], language)
+            later = _price_later_text(storage, new_row, language)
+            if later:
+                added += "\n\n" + later
         return added
 
     storage.clear_pending_listing_add(scope_id, sender)
     return _text(language, "cancelled")
+
+
+def _price_later_text(storage, row, language: str, now: datetime | None = None) -> str | None:
+    """'You'll get them around 14:00' for a site only a browser can read (spec 015 FR9), else None."""
+    if not browser_sites.enabled() or browser_sites.site_for(row["url"]) is None:
+        return None
+    now = now or browser_sites.now()
+    at = browser_sites.later_at(storage, row["url"], now)
+    if at is None:
+        return _text(language, "price_paused", label=row["label"], url=row["url"])
+    today = now.astimezone(browser_sites.BERLIN).date()
+    time_text = at.strftime("%H:%M")
+    if at.date() == today:
+        when = _text(language, "at_today", time=time_text)
+    elif at.date() == today + timedelta(days=1):
+        when = _text(language, "at_tomorrow", time=time_text)
+    else:
+        when = _text(language, "at_day", day=at.strftime("%d.%m." if language == "de" else "%Y-%m-%d"), time=time_text)
+    return _text(language, "price_later", label=row["label"], when=when)
 
 
 def _is_note_removal(text: str) -> bool:
@@ -1221,6 +1284,13 @@ def handle_command(
             elif result.read_failed and row["label"] not in unreadable:
                 unreadable.append(row["label"])
         change_messages += [_text(language, "poll_unreadable", label=label) for label in unreadable]
+        now = browser_sites.now()
+        for row in storage.list_listings(scope_id):
+            state = browser_sites.ask(storage, poller, row, scope_id, now)
+            if state == "paused":
+                change_messages.append(_text(language, "price_paused", label=row["label"], url=row["url"]))
+            elif state == "later":
+                change_messages.append(_price_later_text(storage, row, language, now))
         if change_messages:
             return change_messages
         return _with_usage_tip(storage, scope_id, sender, language, "poll", _text(language, "poll_no_changes"))

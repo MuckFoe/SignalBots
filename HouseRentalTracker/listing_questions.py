@@ -235,6 +235,11 @@ def answer_question(storage, scope_id, listing, question, lang, today: date) -> 
                 return _lookup(conn, storage, scope_id, listing, plan, file, lang, names, today)
         except LookupUnavailable:
             return render.cannot_lookup_text(lang)
+        # Nothing picked: a group note that shares a telling word with the question still answers it
+        # ("dürfen wir den Hund mitnehmen?" and the note "Hunde sind ok").
+        hit = _find_note(file, question) if _stems(question) else None
+        if hit is not None:
+            return render.render_answer(hit.note_text or hit.value, [hit], lang, names)
         return render.unknown_text(lang)
     finally:
         conn.close()
@@ -275,6 +280,30 @@ def _capacity_answer(note: str) -> tuple[str, str] | None:
         if m and 0 < int(m.group(1)) <= 100:
             return "max_guests", m.group(1)
     return None
+
+
+_ROOMS_RX = (
+    ("bedrooms", re.compile(r"(?<![\d.,])(\d{1,2})\s*(?:schlafzimmer|schlafräume|bedrooms?)(?!\w)", re.I)),
+    ("bathrooms", re.compile(r"(?<![\d.,])(\d{1,2})\s*(?:badezimmer|bäder|baeder|bäder|bathrooms?)(?!\w)", re.I)),
+    ("beds", re.compile(r"(?<![\d.,])(\d{1,2})\s*(?:betten|beds?)(?!\w)", re.I)),
+)
+
+
+def _rooms_answer(note: str) -> tuple[str, str] | None:
+    """("bedrooms", "3") for "laut Vermieterin nur 3 Schlafzimmer, nicht 4": the count it says, first.
+
+    A correction names the right number first and the wrong one after "nicht"/"not"; a note
+    with counts of different things ("3 Schlafzimmer, 2 Bäder") stays a free note.
+    """
+    note = note or ""
+    rest = re.sub(r"\b(?:nicht|not|statt|anstatt|instead of)\s+\d+", " ", note, flags=re.I)
+    if len(re.findall(r"\d+(?:[.,]\d+)?", rest)) != 1:
+        return None  # "3 Schlafzimmer für 8 Personen" says two things: a free note
+    found = [(key, m) for key, rx in _ROOMS_RX for m in [rx.search(rest)] if m]
+    if len(found) != 1:
+        return None
+    key, m = found[0]
+    return key, m.group(1)
 
 
 def _as_requirement(item):
@@ -387,7 +416,7 @@ def _note_key(note: str, requirement_names=()) -> str:
     key = _vocabulary_key(note)
     if key:
         return key
-    answer = _capacity_answer(note) or _requirement_answer(note, requirement_names)
+    answer = _capacity_answer(note) or _rooms_answer(note) or _requirement_answer(note, requirement_names)
     if answer:
         return answer[0]
     return f"note:{_slug(note)}"
@@ -403,13 +432,32 @@ def _existing_notes(file):
     return [f for f in file if f.mark == "note"]
 
 
+# Words that say nothing about what a note is about.
+_PLAIN = {"haus", "house", "hauses", "chalet", "wohnung", "unterkunft", "listing", "notiz", "note", "gibt", "gibts",
+          "dort", "there", "have", "haben", "hat", "habt", "sind", "ist", "wir", "the", "der", "die", "das", "den",
+          "dem", "ein", "eine", "einen", "kein", "keine", "keinen", "mit", "with", "ohne", "without", "und", "and",
+          "darf", "dürfen", "duerfen", "can", "could", "kann", "können", "koennen", "does", "do", "is", "are",
+          "mitnehmen", "bring", "take", "auch", "also", "noch", "still", "wie", "what", "was", "how", "welche",
+          "vergesst", "forget", "lösch", "löscht", "entfern", "entfernt", "remove", "delete", "zum", "beim", "vom"}
+
+
+def _stems(text: str) -> set[str]:
+    """First 4 letters of the telling words: "Hunde" and "Hund" share "hund"."""
+    words = re.findall(r"[a-zäöüß]+", (text or "").lower())
+    return {w[:4] for w in words if len(w) >= 4 and w not in _PLAIN}
+
+
 def _find_note(file, subject: str):
     needle = (subject or "").strip().lower()
     slug = _slug(subject, 8)
-    for f in _existing_notes(file):
+    notes = _existing_notes(file)
+    for f in notes:
         if needle and (needle in (f.note_text or "").lower() or slug in f.fact_key):
             return f
-    return None
+    # "mit Fernseher" for the note "es gibt keinen Fernseher": the one note sharing a telling word
+    wanted = _stems(subject)
+    hits = [f for f in notes if wanted & _stems(f.note_text or f.value)]
+    return hits[0] if len(hits) == 1 else None
 
 
 def _trip_requirements(conn, scope_id, listing_id) -> list:
@@ -467,7 +515,7 @@ def _save_note(conn, scope_id, listing_id, note, sender, lang, today, replace: b
     value = note
     key = _vocabulary_key(note)
     if key is None:
-        answer = _capacity_answer(note) or _requirement_answer(note, [r for _t, reqs in trips for r in reqs])
+        answer = _capacity_answer(note) or _rooms_answer(note) or _requirement_answer(note, [r for _t, reqs in trips for r in reqs])
         if answer:
             key, value = answer
         else:

@@ -4,6 +4,7 @@ import logging
 from dataclasses import dataclass
 from datetime import date, datetime
 
+import browser_sites
 import listing_facts
 import page_facts
 import page_store
@@ -140,9 +141,13 @@ class Poller:
             row["url"], target.start, target.end, target.guests,
             adapter_id=row["adapter_id"], scope_id=scope_id,
         )
+        self._page_answer(row["url"], target.start, target.end, target.guests, result)
         if result.read_failed:  # the site did not answer: nothing changed, nothing is saved
             drive = (state.get("drive_minutes"), state.get("drive_km")) if state else (None, None)
             return PollOutcome(row, False, result, target.trip_id, target, drive)
+        if result.price_later and result.fallback_failed and state is None:
+            # Not read by the browser for these dates yet: its first read tells the chat (browser_sites).
+            return PollOutcome(row, False, result, target.trip_id, target, (None, None))
         if result.fallback_failed and state:
             keep_last_known(result, state)
         if result.lat is not None and result.lon is not None:
@@ -188,6 +193,7 @@ class Poller:
             adapter_id=row["adapter_id"],
             scope_id=row["scope_id"],
         )
+        self._page_answer(row["url"], check_in, check_out, row["guests"], result)
         if result.read_failed:  # the site did not answer: keep everything as the last good read left it
             return False, result
         if result.fallback_failed:
@@ -220,8 +226,26 @@ class Poller:
         guests: int,
     ) -> tuple[ScrapeResult, int | None, float | None]:
         result = self.registry.scrape(url, check_in, check_out, guests, adapter_id=adapter_id, scope_id=scope_id)
+        self._page_answer(url, check_in, check_out, guests, result)
         drive_minutes, drive_km = self._drive_for_scope(scope_id, result, None)
         return result, drive_minutes, drive_km
+
+    def _page_answer(self, url, check_in, check_out, guests, result: ScrapeResult) -> None:
+        """A site only a browser can read: price and availability from its stored answer (browser_sites)."""
+        browser_sites.apply_answer(self.storage, url, check_in, check_out, int(guests), result,
+                                   browser_sites.now())
+
+    def stays_of(self, row) -> list[tuple[date, date, int]]:
+        """(check-in, check-out, guests) of every check of this listing: its trips' dates, else its own."""
+        with self.storage._connect() as conn:
+            trips_on = trip_store.has_trips(conn, row["scope_id"])
+        targets = trip_planner.check_targets(self.storage, row["scope_id"], row, self.today()) if trips_on else []
+        if targets and any(t.trip_id is not None for t in targets):
+            return [(t.start, t.end, int(t.guests)) for t in targets]
+        check_in, check_out = parse_date(row["check_in"]), parse_date(row["check_out"])
+        if check_in is None or check_out is None:
+            return []
+        return [(check_in, check_out, int(row["guests"]))]
 
     def _drive_for_scope(self, scope_id: str, result: ScrapeResult, row) -> tuple[int | None, float | None]:
         if result.lat is None or result.lon is None:

@@ -53,6 +53,9 @@ tested.
 | `@scheduled-check` | the 08:00/20:00 check runs for every chat |
 | `  push ~ text` / `push !~ text` / `push none` | what that check sent to the current chat |
 | `@db listings <n>` | the chat tracks n houses |
+| `@clock <yyyy-mm-dd HH:MM>` | Berlin time for the page reader from here on (default 2027-01-04 10:00) |
+| `@background-read` | the page reader (spec 015) takes its next due fewo-direkt stay; `push …` expectations check what it sent |
+| `@site fewo-direkt refuses` / `allows` | the site's bot protection refuses the page reader, or lets it through again |
 | `@needs llm` | the scenario runs only with `--llm` |
 | `@known <why>` | the expectations right below it describe how the bot *should* behave and fail today. A failure there is shown as a known issue (`ok*`), not a failure. When it starts passing, the run says so: delete the `@known` line. |
 

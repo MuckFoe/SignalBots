@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass, field as dataclass_field, fields
 from typing import Any
 
 
-NON_TRACKED_FIELDS = ("error", "fallback_failed", "read_failed", "page_html", "page_text", "nights")
+NON_TRACKED_FIELDS = ("error", "fallback_failed", "read_failed", "price_later", "page_html", "page_text", "nights")
 
 
 @dataclass
@@ -33,6 +33,8 @@ class ScrapeResult:
     # Set when the website itself could not be read (down, refused, timed out). Not stored; the
     # poller then keeps the last known values, so an outage is not announced as a change.
     read_failed: bool = dataclass_field(default=False, compare=False)
+    # Price and availability come from a separate browser read (browser_sites), not this one.
+    price_later: bool = dataclass_field(default=False, compare=False)
     # The page the scraper already fetched, carried for the listing file (spec 012). Not stored,
     # not compared, not tracked: they never trigger a change alert.
     page_html: str | None = dataclass_field(default=None, compare=False, repr=False)

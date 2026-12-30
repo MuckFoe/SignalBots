@@ -22,7 +22,9 @@ import copy
 import json
 import math
 import os
+import re
 from dataclasses import dataclass, field
+from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
 import requests
@@ -59,6 +61,7 @@ class Site:
     cleaning: float | None = None
     title: str | None = None
     down: bool = False
+    refuses: bool = False  # the site's bot protection refuses the page reader
 
 
 @dataclass
@@ -74,7 +77,7 @@ class FakeWeb:
     def reset(self) -> None:
         self.sites = {
             "casamundo": Site(available=True, price=364, total=5085.97, cleaning=294.0),
-            "fewo-direkt": Site(),
+            "fewo-direkt": Site(available=True, price=202.5, total=2835.0),
             "haus-am-see": Site(available=True, price=180, total=None),
         }
         self.hits.clear()
@@ -102,6 +105,10 @@ class FakeWeb:
             s.down = True
         elif what == "up":
             s.down = False
+        elif what == "refuses":
+            s.refuses = True
+        elif what == "allows":
+            s.refuses = False
         else:
             raise ValueError(f"unknown site change: {what}")
 
@@ -171,6 +178,29 @@ class FakeWeb:
                                 "in der Nähe von Colmar - Osenbach", s.title)
         return _response(url, 200, page, "text/html")
 
+    def page_reader(self, url, wait_for, browser):
+        """The Mac mini's page reader (spec 015): one visible-browser load of a fewo-direkt stay.
+
+        Texts are two real loads from the 2026-12-30 trial, with this scenario's price and nights.
+        """
+        from page_reader_client import LoadResult
+
+        parsed = urlsplit(url)
+        self.hits.append(f"READER({browser}) {parsed.hostname}{parsed.path}")
+        s = self.sites["fewo-direkt"]
+        if s.down:
+            return LoadResult("error", "timeout", None)
+        if s.refuses:
+            return LoadResult("refused", "", None)
+        if not s.available:
+            return LoadResult("ok", _trial_page("no_check_in.txt"), None)
+        query = parse_qs(parsed.query)
+        nights = (date.fromisoformat(query["chkout"][0]) - date.fromisoformat(query["chkin"][0])).days
+        total = f"{s.total:,.0f}".replace(",", ".")
+        text = _trial_page("free.txt").replace("für 1 Ferienhaus, 7 Nächte", f"für 1 Ferienhaus, {nights} Nächte")
+        text = re.sub(r"Der aktuelle Preis beträgt 4\.228\s€", f"Der aktuelle Preis beträgt {total}\u00a0€", text)
+        return LoadResult("ok", text, None)
+
     def _haus_am_see(self, url, path, query):
         s = self.sites["haus-am-see"]
         if s.down:
@@ -215,6 +245,12 @@ def _haversine(lat1, lon1, lat2, lon2) -> float:
     return 2 * r * math.asin(math.sqrt(a))
 
 
+def _trial_page(name: str) -> str:
+    path = os.path.join(os.path.dirname(HERE), "testdata", "fewo_direkt", name)
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
 def _response(url: str, status: int, body, content_type: str = "application/json") -> requests.Response:
     r = requests.Response()
     r.status_code = status
@@ -234,3 +270,6 @@ def install(web: FakeWeb) -> None:
         return web.request(original, session, method, url, params=params, **kwargs)
 
     requests.sessions.Session.request = patched
+    import page_reader_client
+
+    page_reader_client.load = lambda url, wait_for, browser, timeout=25: web.page_reader(url, wait_for, browser)

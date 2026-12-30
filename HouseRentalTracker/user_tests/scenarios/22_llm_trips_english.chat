@@ -1,0 +1,45 @@
+# Title: Trips and requirements in everyday English (group, LLM)
+@needs llm
+@chat group crew
+@setup sam en
+
+sam: we're planning a ski trip, Feb 13 to Feb 20 2027, 6 of us, leaving from Munich
+  ~ ski
+  ~ 2027-02-13
+sam: here's one for the ski trip https://haus-am-see.example/objekt/4711
+  ~ Add 'Haus am See mit Steg'?
+  ~ 2027-02-13 to 2027-02-20, 6 guest(s)
+sam: yes
+  ~ ✅ Rental added: Haus am See mit Steg. In trip: ski trip.
+kim: and this one too, also for skiing: https://www.casamundo.de/rental/950127ede8c77b30
+  ~ Add 'Familienorientiertes Chalet mit Garten'?
+  ~ 2027-02-13 to 2027-02-20
+kim: sure
+  ~ ✅ Rental added: Familienorientiertes Chalet mit Garten.
+  ~ ski trip
+kim: we need a sauna for the ski trip
+  ~ sauna
+sam: and at least 3 bedrooms please
+  ~ bedrooms
+kim: which houses work for the ski trip?
+  ~ Haus am See mit Steg
+  ~ Familienorientiertes Chalet mit Garten
+sam: actually we're 8 now
+  ~ 8
+kim: what are the settings of the ski trip?
+  ~ 8
+  ~ Munich
+sam: let's also plan a summer trip in August, 2027-08-07 to 2027-08-21
+  ~ summer
+kim: move the chalet from the ski trip to the summer trip
+  ~ summer
+sam: what trips do we have?
+  ~ ski
+  ~ summer
+kim: forget the sauna requirement
+  ~ sauna
+sam: cancel the summer trip, we're not doing it
+  ~ summer
+sam: yes
+kim: show me everything we're watching
+  ~ Haus am See mit Steg

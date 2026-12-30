@@ -21,7 +21,7 @@ import requirement_store as rs
 import trip_store as ts
 from trip_parse import (Clarify, TripAssign, TripCheck, TripCreate, TripDelete, TripMove, TripRequire,
                         TripSettings, TripUnassign, TripUnrequire, TripUpdate, TripsList)
-from utils import format_date
+from utils import format_date, yes_no
 
 _TEXTS = {
     "en": {
@@ -97,12 +97,7 @@ def _t(lang: str, key: str, **kw) -> str:
 
 
 def _yes_no(text: str) -> Optional[bool]:
-    cleaned = text.strip().lower()
-    if cleaned in {"yes", "y", "ja", "j"}:
-        return True
-    if cleaned in {"no", "n", "nein", "cancel", "abbrechen", "stop"}:
-        return False
-    return None
+    return yes_no(text)
 
 
 def _default_geocode(name: str):

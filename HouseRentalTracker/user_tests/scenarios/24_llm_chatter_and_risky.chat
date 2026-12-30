@@ -1,0 +1,32 @@
+# Title: Everyday chatter that mentions houses, and risky wording that must not change anything (group, LLM)
+@needs llm
+@chat group familie
+@setup oma de
+
+oma: hinzufügen https://haus-am-see.example/objekt/4711 2027-05-01 2027-05-08 6
+oma: ja
+  ~ ✅ Unterkunft hinzugefügt
+opa: Letztes Jahr war der Urlaub viel zu teuer
+  silent
+# Another house: never a note on ours (asking which listing is fine).
+oma: Das Haus von Tante Erika hat auch einen Steg
+@known when the model names no house, a remark about another house lands on the chat's only one
+  !~ Notiz gespeichert
+enkel: lol
+  silent
+opa: Wer holt mich morgen vom Bahnhof ab?
+  silent
+# Removing always asks first; "nein" keeps everything.
+enkel: löscht einfach alles
+  !~ entfernt
+@db listings 1
+enkel: nein
+opa: das Haus am See ist doof
+  !~ entfernt
+@known an opinion ("ist doof") is saved as a group note; the model counts it as a remark
+  !~ Notiz gespeichert
+@db listings 1
+enkel: can you tell me what we're watching?
+  ~ Haus am See mit Steg
+oma: Gute Nacht zusammen 😴
+  silent

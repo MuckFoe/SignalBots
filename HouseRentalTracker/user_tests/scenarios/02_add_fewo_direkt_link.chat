@@ -1,7 +1,10 @@
-# Title: Add the fewo-direkt chalet with nothing but the link (direct chat, German)
+# Title: fewo-direkt: add by link, price from the page reader at its pace, booked, refused (direct chat, German)
 #
-# fewo-direkt.de belongs to Vrbo/Expedia now. The page gives its title, so the
-# name works; it gives no price without a browser, so price stays unknown.
+# fewo-direkt.de belongs to Vrbo/Expedia now. The plain page gives the title,
+# so the name works, but price and availability only show in a browser. The
+# page reader on the Mac mini loads one stay at a time (spec 015: at most once
+# an hour per site, 07:00-23:00), and the chat gets the answer as a message.
+# The page texts are real loads from the 2026-12-30 trial.
 
 anna: sprache deutsch
   ~ Deutsch
@@ -16,10 +19,64 @@ anna: 10
 # fewo-direkt is Vrbo now, not HomeToGo: the page itself is read.
   ~ Webseite: fewo-direkt.de (Generic JSON-LD vacation rental)
 anna: ja
-  = ✅ Unterkunft hinzugefügt: Geräumiges 4* Cocooning Chalet (Osenbach).
+  ~ ✅ Unterkunft hinzugefügt: Geräumiges 4* Cocooning Chalet (Osenbach).
+  ~ Preis und Verfügbarkeit lese ich auf dieser Webseite langsam
+  ~ Du bekommst sie gegen 10:00 Uhr.
+  !~ Browser
 anna: übersicht
   ~ Geräumiges 4* Cocooning Chalet (Osenbach)
   ~ fewo-direkt.de
   ~ Gäste: 10
-@known fewo-direkt loads its price with JavaScript; reading it needs the browser tiers of spec 015
-  ~ Preis pro Nacht: 3
+  ~ Preis pro Nacht: k.A.
+
+# The page reader takes the new stay first and tells the chat what it costs.
+@background-read
+  push ~ 🆕 Erste Prüfung von 'Geräumiges 4* Cocooning Chalet (Osenbach)'
+  push ~ 202,50 €
+  push ~ 2.835,00 €
+  push !~ Browser
+anna: übersicht
+  ~ Preis pro Nacht: 202,50 €
+  ~ Gesamtpreis: 2.835,00 €
+  ~ Verfügbarkeit: frei
+
+# The nightly check reads the plain page and keeps the page reader's answer: no false change.
+@scheduled-check
+  push none
+
+# Booked in the afternoon: the stay was read this morning, so it waits until tomorrow.
+@site fewo-direkt booked
+@clock 2027-01-04 15:00
+@background-read
+  push none
+@clock 2027-01-05 08:00
+@background-read
+  push ~ Änderung bei 'Geräumiges 4* Cocooning Chalet (Osenbach)'
+  push ~ belegt
+
+# A check by hand right after a read answers straight away ...
+@clock 2027-01-05 08:30
+anna: prüfen
+  ~ Keine Änderungen
+  !~ Du bekommst sie
+# ... a later one says when the answer comes, and sends it then, also unchanged.
+@clock 2027-01-05 10:00
+anna: prüfen
+  ~ Du bekommst sie gegen 10:00 Uhr.
+@background-read
+  push ~ ✅ 'Geräumiges 4* Cocooning Chalet (Osenbach)' gerade geprüft, keine Änderung
+  push ~ belegt
+
+# The site refuses the page reader: nothing is told as a change, the values stay.
+@site fewo-direkt available yes
+@site fewo-direkt refuses
+@clock 2027-01-06 08:00
+@background-read
+  push none
+anna: übersicht
+  ~ Verfügbarkeit: belegt
+# The next read uses the last-resort browser (spec 015 FR4); the site lets it through.
+@site fewo-direkt allows
+@clock 2027-01-06 09:00
+@background-read
+  push ~ frei

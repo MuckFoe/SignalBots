@@ -21,6 +21,9 @@ Scenario lines (see README.md for the full list):
     @site casamundo price 399             the site changes
     @scheduled-check                      the 08:00 / 20:00 check runs
       push ~ 📢                           a message was pushed to the chat
+    @clock 2027-01-04 10:00               Berlin time for the next steps (default 2027-01-04 10:00)
+    @background-read                      the fewo-direkt page reader takes its next stay (spec 015)
+      push ~ Erste Prüfung                what that read pushed
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ import argparse
 import glob
 import os
 import re
+from datetime import datetime, timezone
 import sys
 import tempfile
 import time
@@ -102,7 +106,8 @@ def parse(path: str) -> Scenario:
             if stripped.startswith("@"):
                 known = ""
                 word, _, rest = stripped[1:].partition(" ")
-                kinds = {"site": "site", "scheduled-check": "check", "chat": "chat", "setup": "setup", "db": "db"}
+                kinds = {"site": "site", "scheduled-check": "check", "chat": "chat", "setup": "setup", "db": "db",
+                         "clock": "clock", "background-read": "background"}
                 if word not in kinds:
                     raise SyntaxError(f"{path}:{no}: unknown directive @{word}")
                 steps.append(Step(no, kinds[word], text=rest.strip()))
@@ -136,6 +141,8 @@ class Harness:
             BOT_INSTANCE_ID="default",
             RENTAL_BROWSER_ENABLED="false",
             RENTAL_LLM_ENABLED="true" if use_llm else "false",
+            PAGE_READER_URL="http://page-reader.test:8765",  # served by fakeweb.page_reader
+            PAGE_READER_TOKEN="user-test",
             DATABASE_PATH=os.path.join(tempfile.mkdtemp(prefix="rental-user-test-"), "boot.db"),
         )
         passthrough: tuple[str, ...] = ()
@@ -171,6 +178,21 @@ class Harness:
         self.app.poller = Poller(self.app.storage, self.app.registry)
         self.pushes.clear()
         self.web.reset()
+        self.set_clock("2027-01-04 10:00")
+
+    def set_clock(self, text: str) -> None:
+        import browser_sites
+        from page_tiers import BERLIN
+
+        moment = datetime.strptime(text.strip(), "%Y-%m-%d %H:%M").replace(tzinfo=BERLIN).astimezone(timezone.utc)
+        browser_sites.now = lambda: moment
+
+    def background_read(self) -> list[tuple[str, str]]:
+        import browser_sites
+
+        before = len(self.pushes)
+        browser_sites.tick(self.app.storage, self.app.poller, browser_sites.now(), self.app._report)
+        return self.pushes[before:]
 
     def say(self, scope_id: str, sender: str, text: str) -> str:
         group_id = scope_id[len(GROUP_PREFIX):] if scope_id.startswith(GROUP_PREFIX) else None
@@ -256,9 +278,13 @@ def run(h: Harness, sc: Scenario) -> Result:
             h.web.change(site, what, value.strip() or None)
             res.transcript.append(f"--- 🌐 {site}: {what} {value}".rstrip())
             continue
-        if step.kind == "check":
-            last_push = h.scheduled_check()
-            res.transcript.append("--- ⏰ scheduled check")
+        if step.kind == "clock":
+            h.set_clock(step.text)
+            res.transcript.append(f"--- 🕰️ {step.text} (Berlin)")
+            continue
+        if step.kind in ("check", "background"):
+            last_push = h.scheduled_check() if step.kind == "check" else h.background_read()
+            res.transcript.append("--- ⏰ scheduled check" if step.kind == "check" else "--- 🖥️ background read")
             for target, msg in last_push:
                 res.transcript.append(_indent(msg, f"    push→{target}│ "))
             if not last_push:
@@ -275,7 +301,7 @@ def run(h: Harness, sc: Scenario) -> Result:
         # expectations
         if step.target == "push":
             if last_push is None:
-                fail(step, "push expectation before any @scheduled-check")
+                fail(step, "push expectation before any @scheduled-check or @background-read")
                 continue
             mine = [m for t, m in last_push if t == scope_id] if scope_id else [m for _, m in last_push]
             actual = "\n\n".join(mine)

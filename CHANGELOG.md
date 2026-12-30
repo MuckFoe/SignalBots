@@ -1,5 +1,56 @@
 # Changelog
 
+## 2026-12-30 – Rental bot: everyday wording; fewo-direkt prices prepared
+
+### For the groups
+
+Only the rental bot changed; chore and expense chats get no message.
+
+```rentals-de
+🔧 Ferienhaus-Bot versteht mehr Alltagssprache
+
+📅 „Schaut mal, <Link> für 10 Leute vom 5.6. bis 19.6.2027“ übernimmt Daten und Gäste. Ein Link „für die Skireise“ bekommt die Daten der Reise.
+
+👍 Auf Rückfragen reicht „passt“, „ok“, „klar“ oder „nö“. Wer mitten im Hinzufügen etwas anderes schreibt, bekommt eine normale Antwort; das Hinzufügen wartet.
+
+🗑️ „Schmeiß das Chalet raus“ entfernt ein Haus, nach einer Rückfrage.
+
+📝 „Nur 3 Schlafzimmer, nicht 4“ gilt jetzt als Schlafzimmerzahl. „Vergesst das mit dem Fernseher“ findet die passende Notiz, und „dürfen wir den Hund mitnehmen?“ beantwortet der Bot mit eurer Notiz dazu.
+
+🧳 „Wir sind jetzt 8“ ändert die Reise, wenn ihr nur eine habt.
+```
+
+```rentals-en
+🔧 Rental bot understands more everyday wording
+
+📅 "Look, <link> for 10 people from 5 June to 19 June 2027" takes the dates and guests. A link "for the ski trip" gets the trip's dates.
+
+👍 "ok", "sure", "sounds good" or "nope" answer the bot's questions. Writing something else in the middle of adding a house gets a normal answer; the add waits.
+
+🗑️ "Throw out the chalet" removes a house, after asking you first.
+
+📝 "only 3 bedrooms, not 4" now counts as the bedroom number. "forget the TV note" finds the right note, and "can we bring the dog?" is answered with your note about it.
+
+🧳 "we're 8 now" changes the trip if you have only one.
+```
+
+### Under the hood
+
+- Spec 007 FR4 / spec 015: `browser_sites.py` reads fewo-direkt through the page reader
+  (`page_tiers.read_stay`), one stay per slot, 07:00-23:00 Berlin, each stay ~daily, asked stays
+  first; answers in `page_answers` (shared per link, dates, guests); the poller takes price and
+  availability from there (`apply_answer`), no good read for 3 days = failed read. Background
+  thread in app.py (every 5 min). Off while `PAGE_READER_URL`/`PAGE_READER_TOKEN` are unset (as
+  on the server today); the chat texts "you'll get them around HH:MM" and the "can't check, here's
+  the link" reply only appear once it is on. Spec 015 tasks 1-9 merged from
+  `feature/rental-rough-period`.
+- Spec 012 FR3/FR23-25: `stay_text.py`, trips named in the text, `utils.yes_no`, pending add lets
+  non-answers through, `remove_listing` kind (always confirmed), name prefixes, room-count notes,
+  note lookup by word stems, read-only replies during a pending plan, one-trip default.
+- User tests: scenarios 21-24 (everyday wording against the Mac mini LLM), fewo-direkt flow in 02
+  with a fake page reader built from two real trial loads, `@clock`/`@background-read`.
+  `user_tests/BUGS.md` lists bugs 14-25.
+
 ## 2026-12-30 – Rental bot: no false alarms when a website is down; fixes from the user tests
 
 ### For the groups

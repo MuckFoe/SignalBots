@@ -10,6 +10,7 @@ correction. Plain exact requests run at once, as before.
 from __future__ import annotations
 
 import difflib
+import re
 import json
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
@@ -20,6 +21,7 @@ from utils import hostname, parse_date
 import listing_questions
 import listing_render
 import listing_resolver
+import stay_text
 import trip_free_text
 import trip_parse as tp
 import trip_handlers
@@ -27,7 +29,7 @@ import trip_match
 import trip_store as ts
 from free_text import Intent
 
-WRITES = frozenset({"add_listing", "add_note", "change_note", "remove_note", "trip_new", "trip_change", "trip_delete",
+WRITES = frozenset({"add_listing", "remove_listing", "add_note", "change_note", "remove_note", "trip_new", "trip_change", "trip_delete",
                     "trip_assign", "trip_unassign", "trip_move", "trip_require", "trip_unrequire"})
 STALE = timedelta(hours=1)
 
@@ -44,6 +46,7 @@ _T = {
         "add_note": "note on house \"{ref}\": {note}",
         "change_note": "change a note on house \"{ref}\": {note}",
         "remove_note": "remove the note \"{note}\" from house \"{ref}\"",
+        "remove_listing": "stop watching house \"{ref}\" and remove it",
         "trip_new": "create trip \"{trip}\"{new}",
         "trip_change": "change trip \"{trip}\"",
         "trip_delete": "delete trip \"{trip}\"",
@@ -72,6 +75,7 @@ _T = {
         "add_note": "Notiz zu Haus \"{ref}\": {note}",
         "change_note": "Notiz zu Haus \"{ref}\" ändern: {note}",
         "remove_note": "die Notiz \"{note}\" von Haus \"{ref}\" entfernen",
+        "remove_listing": "Haus \"{ref}\" nicht mehr beobachten und entfernen",
         "trip_new": "Reise \"{trip}\" anlegen{new}",
         "trip_change": "Reise \"{trip}\" ändern",
         "trip_delete": "Reise \"{trip}\" löschen",
@@ -136,8 +140,11 @@ def _clear(storage, scope_id, sender) -> None:
 
 # --- building --------------------------------------------------------------
 
-def build(storage, scope_id: str, intents: list[Intent]) -> tuple[list[Intent], bool]:
-    """Steps with fixed references, and whether anything was interpreted."""
+def build(storage, scope_id: str, intents: list[Intent], text: str = "") -> tuple[list[Intent], bool]:
+    """Steps with fixed references, and whether anything was interpreted.
+
+    `text` is the message: an add whose trips the model left out takes the chat's trips it names.
+    """
     interpreted = False
     with storage._connect() as conn:
         ts.ensure_schema(conn)
@@ -178,14 +185,19 @@ def build(storage, scope_id: str, intents: list[Intent]) -> tuple[list[Intent], 
         return near["label"]
 
     for it in intents:
-        if it.kind in ("command", "question", "add_note", "change_note", "remove_note", "show_file"):
+        if it.kind == "remove_listing":
+            row = listing_resolver.resolve_listing(storage, scope_id, it.listing_ref)
+            ref = row["label"] if row is not None and not isinstance(row, listing_resolver.Ambiguous) else house(it.listing_ref)
+            steps.append(replace(it, listing_ref=ref))
+        elif it.kind in ("command", "question", "add_note", "change_note", "remove_note", "show_file"):
             steps.append(replace(it, listing_ref=house(it.listing_ref)))
         elif it.kind == "trip_new":
             if it.trip:
                 known.setdefault(ts.name_key(it.trip), it.trip)
             steps.append(it)
         elif it.kind == "add_listing":
-            steps.append(replace(it, trips=tuple(trip(n, True) for n in it.trips)))
+            names = it.trips or _trips_named(text, known.values())
+            steps.append(replace(it, trips=tuple(trip(n, True) for n in names)))
         elif it.kind == "trip_assign":
             ref = house(it.listing_ref)
             names = list(it.trips) or ([it.trip] if it.trip else [])
@@ -208,7 +220,7 @@ def _auto(step: Intent, original: list[Intent]) -> bool:
 
 
 def needs_confirmation(steps: list[Intent], interpreted: bool) -> bool:
-    if interpreted:
+    if interpreted or any(s.kind == "remove_listing" for s in steps):  # removing is never done unasked
         return True
     return sum(1 for s in steps if s.kind in WRITES) > 1
 
@@ -252,10 +264,17 @@ def execute(storage, scope_id: str, sender: str, steps: list[Intent], text: str,
                        "check": ("check", "prüfen"), "websites": ("websites", "webseiten"),
                        "help": ("help", "hilfe")}[s.command][lang == "de"]
             replies += _flat(run_command(cmd))
+        elif s.kind == "remove_listing":
+            row = listing_resolver.resolve_listing(storage, scope_id, s.listing_ref)
+            if row is None or isinstance(row, listing_resolver.Ambiguous):
+                replies.append(listing_render.which_listing_text(lang))
+                break
+            replies += _flat(run_command(f"{'entfernen' if lang == 'de' else 'remove'} {row['label']}"))
         elif s.kind == "add_listing":
             # the same path as a typed "add für <trips> <link>" (spec 013 FR9/FR10)
             trips = f"für {', '.join(s.trips)} " if s.trips else ""
-            replies += _flat(run_command(f"add {trips}{s.url}{_stay(s)}"))
+            stay = _stay(s, text) or _trip_stay(storage, scope_id, s.trips)
+            replies += _flat(run_command(f"add {trips}{s.url}{stay}"))
         elif s.kind in free_text.TRIP_KINDS and s.kind not in ("trip_answer", "trip_show"):
             parsed = trip_free_text.to_trip_intent(storage, scope_id, s)
             if parsed is None:
@@ -271,12 +290,37 @@ def execute(storage, scope_id: str, sender: str, steps: list[Intent], text: str,
     return replies
 
 
-def _stay(step) -> str:
-    """" <check-in> <check-out> [guests]" when the message named a stay that makes sense, else ""."""
+def _trips_named(text: str, names) -> tuple[str, ...]:
+    """The chat's trips a message names word for word ("here's one for the ski trip <link>")."""
+    low = re.sub(r"https?://\S+", " ", (text or "").lower())
+    return tuple(n for n in names if n and re.search(r"(?<!\w)" + re.escape(n.lower()) + r"(?!\w)", low))
+
+
+def _trip_stay(storage, scope_id: str, names) -> str:
+    """" <check-in> <check-out> <guests>" of the first named trip with dates, else ""."""
+    with storage._connect() as conn:
+        for name in names:
+            t = ts.resolve_trip(conn, scope_id, name)
+            if isinstance(t, ts.Trip) and t.start_date and t.end_date:
+                return f" {t.start_date.isoformat()} {t.end_date.isoformat()}" + (f" {t.guests}" if t.guests else "")
+    return ""
+
+
+def _stay(step, text: str = "", today: date | None = None) -> str:
+    """" <check-in> <check-out> [guests]" when the message named a stay that makes sense, else "".
+
+    What the model read comes first; what it left out is read from the message text (stay_text).
+    """
     start, end = parse_date(step.start or ""), parse_date(step.end or "")
+    guests_n = step.guests
+    if start is None or end is None or end <= start or not guests_n:
+        t_start, t_end, t_guests = stay_text.stay_from_text(text, today or date.today())
+        if start is None or end is None or end <= start:
+            start, end = t_start, t_end
+        guests_n = guests_n or t_guests
     if start is None or end is None or end <= start:
         return ""
-    guests = f" {step.guests}" if step.guests and 1 <= step.guests <= 30 else ""
+    guests = f" {guests_n}" if guests_n and 1 <= guests_n <= 30 else ""
     return f" {start.isoformat()} {end.isoformat()}{guests}"
 
 
@@ -291,7 +335,7 @@ def handle(storage, scope_id: str, sender: str, text: str, lang: str, intents: l
     intents = [i for i in intents if i.kind != "chatter"]
     if not intents:
         return None
-    steps, interpreted = build(storage, scope_id, intents)
+    steps, interpreted = build(storage, scope_id, intents, text)
     if needs_confirmation(steps, interpreted):
         return _ask(storage, scope_id, sender, text, steps, lang, intents)
     replies = execute(storage, scope_id, sender, steps, text, lang, run_command)
@@ -319,5 +363,9 @@ def handle_pending(storage, scope_id: str, sender: str, text: str, lang: str,
     revised = [i for i in free_text._ask_model(text, lang, context) if i.kind != "chatter"]
     if not revised:
         return None  # not about the plan: the message goes its normal way, the plan stays
-    new_steps, _ = build(storage, scope_id, revised)
+    new_steps, _ = build(storage, scope_id, revised, text)
+    if not any(s.kind in WRITES for s in new_steps):
+        # A question or the overview is no correction of a pending change: answer it, the plan waits.
+        replies = execute(storage, scope_id, sender, new_steps, text, lang, run_command)
+        return (replies if len(replies) > 1 else replies[0]) if replies else None
     return _ask(storage, scope_id, sender, text, new_steps, lang, revised)

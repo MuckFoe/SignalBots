@@ -22,6 +22,8 @@ def _matches(row: Any, ref: str, field: str) -> bool:
         return False
     if value == ref or ref in value.split():
         return True
+    if len(ref) >= 4 and value.startswith(ref) and re.match(r"(?!\w)", value[len(ref):]):
+        return True  # "Haus am See" for "Haus am See mit Steg"
     return re.search(r"(?<!\w)" + re.escape(value) + r"(?!\w)", ref) is not None
 
 

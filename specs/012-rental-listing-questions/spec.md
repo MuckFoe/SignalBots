@@ -41,7 +41,12 @@ page says apart from what the bot added.
   ("Note saved: fireplace broken"), a note about a known fact with that
   fact's name ("Notiz gespeichert (max. Gäste): max. 8 Gäste"). A note for a
   house number that does not exist ("Haus 7" with 3 houses) asks which
-  listing is meant and is never put on another house (2026-12-30).
+  listing is meant and is never put on another house (2026-12-30). A note
+  with one room count ("nur 3 Schlafzimmer, nicht 4") is that fact
+  (bedrooms, bathrooms, beds). A note is found by a telling word it shares
+  with the request ("vergesst das mit dem Fernseher"), and a question the
+  file gives no fact for is answered by such a note ("dürfen wir den Hund
+  mitnehmen?" → "Hunde sind ok").
   (A note that answers a trip requirement is stored under that requirement's
   fact and re-checks the house: spec 014 FR10.)
 - **FR4** WHEN a group note and a fact from the page cover the same thing THE
@@ -119,6 +124,15 @@ page says apart from what the bot added.
   anything. A "no" drops the plan; any other reply about the plan goes back to
   the model as a correction and the corrected plan is asked again. A plan
   nobody replies to for an hour is dropped. A single exact request runs at once.
+  A reply that only reads (a question, the overview) is no correction: it is
+  answered at once and the plan keeps waiting (2026-12-30).
+- **FR24** WHEN a member asks in plain words to stop watching a house ("schmeiß
+  das Chalet raus") THE SYSTEM SHALL name the house and ask yes or no first,
+  always; only a yes removes it (2026-12-30).
+- **FR25** WHEN a message names no house and the chat watches exactly one, or
+  names no trip and the chat has exactly one (or, for removing a requirement,
+  one trip has it), THE SYSTEM SHALL take that one. A name may be the start of
+  a house's name ("Haus am See" for "Haus am See mit Steg") (2026-12-30).
 
 ## Non-functional requirements
 

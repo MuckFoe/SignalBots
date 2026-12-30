@@ -266,6 +266,24 @@ class Storage:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS page_answers (
+                    url TEXT NOT NULL,
+                    check_in TEXT NOT NULL,
+                    nights INTEGER NOT NULL,
+                    guests INTEGER NOT NULL,
+                    state TEXT,
+                    total_price REAL,
+                    currency TEXT,
+                    facts TEXT,
+                    read_at TEXT,
+                    asked_scope TEXT,
+                    asked_at TEXT,
+                    PRIMARY KEY (url, check_in, nights, guests)
+                )
+                """
+            )
             self._ensure_column(conn, "listings", "added_by", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "listings", "failed_reads", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_dialogue_columns(conn, "pending_listing_adds")
@@ -902,6 +920,51 @@ class Storage:
             cursor = conn.execute("DELETE FROM reads WHERE at < ?", (cutoff,))
             conn.commit()
             return cursor.rowcount
+
+    # --- spec 015 on the watcher (spec 007 FR4): the newest browser answer per stay ---------
+
+    def get_page_answer(self, url: str, check_in: str, nights: int, guests: int) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM page_answers WHERE url = ? AND check_in = ? AND nights = ? AND guests = ?",
+                (url, check_in, nights, guests),
+            ).fetchone()
+        if row is None:
+            return None
+        answer = dict(row)
+        answer["facts"] = json.loads(answer["facts"] or "{}")
+        return answer
+
+    def save_page_answer(self, url: str, check_in: str, nights: int, guests: int, state: str,
+                         total_price: float | None, currency: str, facts: dict, read_at: datetime) -> None:
+        """Store a read; clears a pending on-demand question for that stay."""
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO page_answers (url, check_in, nights, guests, state, total_price, currency, facts,
+                                          read_at, asked_scope, asked_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)
+                ON CONFLICT (url, check_in, nights, guests) DO UPDATE SET
+                    state = excluded.state, total_price = excluded.total_price, currency = excluded.currency,
+                    facts = excluded.facts, read_at = excluded.read_at, asked_scope = NULL, asked_at = NULL
+                """,
+                (url, check_in, nights, guests, state, total_price, currency, json.dumps(facts),
+                 _utc_iso(read_at)),
+            )
+
+    def ask_page_answer(self, url: str, check_in: str, nights: int, guests: int, scope_id: str,
+                        at: datetime) -> None:
+        """A chat asked for this stay now: read it first and send that chat the answer."""
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO page_answers (url, check_in, nights, guests, asked_scope, asked_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (url, check_in, nights, guests) DO UPDATE SET
+                    asked_scope = excluded.asked_scope, asked_at = excluded.asked_at
+                """,
+                (url, check_in, nights, guests, scope_id, _utc_iso(at)),
+            )
 
     def get_site_state(self, site: str) -> dict[str, Any]:
         with self._connect() as conn:

@@ -33,6 +33,11 @@ that create those parts.
 - [ ] **12** — Specs 011 and 009, CHANGELOG entry
 - [ ] **13** — `[P]` Operator setup and live tier-3 load on the Mac mini (by hand)
 
+- [x] **W** — (added 2026-12-30) The watcher of spec 007 reads fewo-direkt through `read_stay`:
+  `browser_sites.py`, `page_answers`, background loop in app.py, "comes later" / "can't check"
+  replies for `add` and `check` (FR9, FR12, FR14 on the watcher). Tasks 10 and 11 still wait for
+  011's stays.
+
 ## Tasks
 
 ### 1. `[P]` Page reader: `browser` field and Patchright opener

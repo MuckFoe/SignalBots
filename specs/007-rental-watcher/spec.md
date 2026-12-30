@@ -53,7 +53,25 @@ availability changes.
   Dates can be written `2027-08-07` or the German way `7.8.2027`, `07.08.2027`,
   `7.8.27` (2026-12-30). An add in plain words with a stay in the sentence
   ("für 8 Leute vom 7.8. bis 21.8.2027") uses those dates and guests and goes
-  straight to the confirmation.
+  straight to the confirmation. The stay is read from the message text when
+  the model leaves it out, and a house added for a trip with dates takes the
+  trip's dates and guests. A step-by-step add lets a message through that is
+  clearly no answer (no number, three words or more) and keeps waiting; a
+  whole stay in one answer fills every step. Yes and no may be said in
+  everyday words ("passt", "ok", "👍", "nö").
+  **fewo-direkt (spec 015, 2026-12-30):** its page shows price and
+  availability only in a browser. They are read by the page reader on the Mac
+  mini, one stay at a time, between 07:00 and 23:00, at most once an hour (the
+  caps and tiers of spec 015), each stay about once a day, the stays a chat
+  asked for first, then new ones. The answer for a stay is shared by every
+  chat that watches it. The add and a `check` by hand say when it comes ("You'll
+  get them around 14:00"); the first read sends "First check of …", a later
+  change the usual change message, an asked check its result even unchanged.
+  The nightly check takes price and availability from the newest read, never
+  from the plain page; no good read for 3 days counts as a failed read (FR7).
+  While the site is paused (spec 015 FR12) a `check` gives the link. Without
+  `PAGE_READER_URL` and `PAGE_READER_TOKEN` nothing is loaded and fewo-direkt
+  has no price, as before.
 - **FR5** — `overview` (also `list`, `status`) shows every rental of the group
   with stay, nights, guests, availability, prices, cleaning fee, location,
   drive time, rooms, rating, last checked and last changed. Location is only

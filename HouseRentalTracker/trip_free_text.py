@@ -36,14 +36,32 @@ def _date(value):
 
 
 def _trip(storage, scope_id, name):
-    """The chat's trip name for the model's pick, or a Clarify."""
+    """The chat's trip name for the model's pick, or a Clarify. No name and one trip: that one."""
     with storage._connect() as conn:
         ts.ensure_schema(conn)
         names = [s.trip.name for s in ts.list_trips(conn, scope_id)]
         found = ts.resolve_trip(conn, scope_id, name) if name else None
     if isinstance(found, ts.Trip):
         return found.name
+    if not name and len(names) == 1:
+        return names[0]  # "actually we're 8 now" in a chat with one trip
     return tp.Clarify("unknown", names)
+
+
+def _trips_with_requirement(storage, scope_id, requirement: str) -> list[str]:
+    """The trips that have a requirement of that name ("forget the sauna requirement")."""
+    import requirement_store
+
+    want = (requirement or "").strip().lower()
+    hits = []
+    with storage._connect() as conn:
+        ts.ensure_schema(conn)
+        requirement_store.ensure_schema(conn)
+        for summary in ts.list_trips(conn, scope_id):
+            names = [r.name.lower() for r in requirement_store.of_trip(conn, scope_id, summary.trip.id)]
+            if want and any(n == want or want in n or n in want for n in names):
+                hits.append(summary.trip.name)
+    return hits
 
 
 def _listing(storage, scope_id, ref):
@@ -58,6 +76,12 @@ def _listing(storage, scope_id, ref):
 def _one_trip(storage, scope_id, intent: free_text.Intent):
     """The one trip a spec 014 request names, or a Clarify when it names none or several (NFR Clear on doubt)."""
     named = {ts.name_key(n): n for n in ([intent.trip] if intent.trip else []) + list(intent.trips)}
+    if not named and intent.kind == "trip_unrequire" and intent.requirement:
+        having = _trips_with_requirement(storage, scope_id, intent.requirement)
+        if len(having) == 1:
+            return having[0]
+    if not named:
+        return _trip(storage, scope_id, None)
     if len(named) != 1:
         with storage._connect() as conn:
             ts.ensure_schema(conn)

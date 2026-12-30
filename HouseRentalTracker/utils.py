@@ -36,6 +36,24 @@ def parse_date(text: str) -> date | None:
         return None
 
 
+_YES = {"yes", "y", "ja", "j", "jo", "jap", "jup", "jep", "yep", "yeah", "yup", "sure", "ok", "okay", "okey", "klar",
+        "passt", "gerne", "gern", "genau", "mach", "machen", "go", "👍", "✅", "jawohl", "sicher", "logo",
+        "ja bitte", "ja gerne", "ja, bitte", "ja mach", "ja, mach", "mach das", "mach mal", "passt so", "ok mach",
+        "yes please", "go ahead", "do it", "sounds good", "of course", "absolutely"}
+_NO = {"no", "n", "nein", "nö", "noe", "nee", "ne", "nope", "nah", "cancel", "abbrechen", "stop", "👎", "❌",
+       "lieber nicht", "doch nicht", "no thanks", "no, thanks", "nein danke", "nein, danke", "not now", "jetzt nicht"}
+
+
+def yes_no(text: str) -> bool | None:
+    """An answer to a yes/no question in everyday words ("passt", "nö", "👍"), else None."""
+    cleaned = re.sub(r"[.!]+$", "", (text or "").strip().lower()).strip()
+    if cleaned in _YES:
+        return True
+    if cleaned in _NO:
+        return False
+    return None
+
+
 def nights_between(check_in: date, check_out: date) -> int:
     return max(0, (check_out - check_in).days)
 

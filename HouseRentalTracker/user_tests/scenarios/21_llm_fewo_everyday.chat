@@ -1,0 +1,46 @@
+# Title: fewo-direkt in everyday German: add by sentence, wait for the price, ask about it (group, LLM)
+@needs llm
+@chat group ferien
+@setup mia de
+
+mia: Wie wär's mit dem hier? https://www.fewo-direkt.de/ferienwohnung-ferienhaus/p1332801a für 10 Leute vom 5.6. bis 19.6.2027
+  ~ 'Geräumiges 4* Cocooning Chalet (Osenbach)' hinzufügen?
+  ~ 2027-06-05 bis 2027-06-19, Gäste: 10
+mia: passt
+  ~ ✅ Unterkunft hinzugefügt
+  ~ Du bekommst sie gegen 10:00 Uhr
+jonas: und was kostet das?
+  !~ €
+
+@background-read
+  push ~ 🆕 Erste Prüfung
+  push ~ 2.835,00 €
+
+jonas: was kostet das Chalet pro Nacht?
+  ~ 202,5
+lea: wie viele Leute passen da rein?
+  ~ 12
+lea: ist das Chalet in unserem Zeitraum noch frei?
+@known availability is not in the listing file, so "is it still free?" is answered "I don't know" (the overview shows it)
+  ~ frei
+mia: der Vermieter hat geschrieben, Hunde sind ok
+  ~ Notiz gespeichert
+jonas: dürfen wir den Hund mitnehmen?
+  ~ Hunde sind ok
+
+@site fewo-direkt price 230
+@clock 2027-01-05 09:00
+@background-read
+  push ~ 📢 Änderung bei 'Geräumiges 4* Cocooning Chalet (Osenbach)'
+  push ~ 230,00 €
+
+lea: gibt's was Neues beim Chalet?
+  ~ Keine Änderungen
+jonas: ok danke, dann warten wir mal
+  silent
+mia: schmeiß das Chalet raus, ist zu teuer geworden
+  ~ entfernen
+@db listings 1
+mia: ja
+  ~ entfernt
+@db listings 0

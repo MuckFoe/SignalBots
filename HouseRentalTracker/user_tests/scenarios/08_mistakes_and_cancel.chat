@@ -26,6 +26,9 @@ anna: add https://www.casamundo.de/rental/950127ede8c77b30
   ~ Check-in date
 anna: next saturday
   ~ could not read that date
+# Something else in between is no answer: it goes its normal way, the add keeps waiting.
+anna: by the way thanks for the help
+  !~ could not read that date
 anna: 7.8.2027
   ~ Check-out date
 anna: 2027-08-01
@@ -54,3 +57,11 @@ anna: frobnicate the widgets
   ~ I don't know that command
 anna: overview
   ~ No rentals are being watched yet
+
+# The whole stay in one answer fills the remaining steps.
+anna: add https://www.casamundo.de/rental/950127ede8c77b30
+  ~ Check-in date
+anna: 7.8. to 21.8.2027, 8 guests
+  ~ 2027-08-07 to 2027-08-21, 8 guest(s)
+anna: nope
+  ~ Cancelled
