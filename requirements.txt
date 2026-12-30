@@ -1,0 +1,13 @@
+# Local tooling for this repo: one virtual env (.venv) for the operator
+# scripts (deploy_stack.py, broadcast_changelog.py, check_*.py) and every
+# bot's tests.
+#   python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
+# The bot images install only their own requirements.txt.
+
+paramiko>=3.4
+
+-r HouseBotRouter/requirements.txt
+-r HouseChoreTracker/requirements.txt
+-r HouseExpenseTracker/requirements.txt
+-r HouseGroceryTracker/requirements.txt
+-r HouseRentalTracker/requirements.txt

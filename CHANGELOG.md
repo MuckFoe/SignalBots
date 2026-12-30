@@ -68,6 +68,16 @@ The guest count counts as a requirement automatically.
   requirement (write `bedrooms: 5`).
 - 594 tests (`python -m unittest discover -p 'test_*.py'` in `HouseRentalTracker/`).
 
+## 2026-12-30 – One local virtual env for scripts and tests (operator only)
+
+No chat gets a message: nothing a user of a bot can notice changed.
+
+Under the hood:
+- New root `requirements.txt`: `paramiko` for the deploy and broadcast scripts plus every bot's
+  `requirements.txt`. Build `.venv` (gitignored) once with
+  `python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt`; `CLAUDE.md` now says to
+  use it for scripts and tests instead of installing packages ad hoc.
+
 ## 2026-12-28 – Rental bot: a link in any sentence starts tracking
 
 ### For the groups

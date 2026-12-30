@@ -29,7 +29,13 @@ behaviour updates the matching spec in the same commit.
 
 ## Running the scripts
 
-The deploy and broadcast scripts need `paramiko` (not in any
-requirements.txt) and read credentials from `.env` through `ssh_config.py`.
-The live stack runs from `/home/signalbot/bots`. Tests run per bot folder with
-Python 3.10 or newer: `python -m unittest discover -p 'test_*.py'`.
+Use the repo's virtual env `.venv` (gitignored) for everything: the deploy
+and broadcast scripts and every bot's tests. It is built from the root
+`requirements.txt` (`paramiko` plus each bot's `requirements.txt`); create it
+once with `python3.12 -m venv .venv && .venv/bin/pip install -r
+requirements.txt`, never install packages ad hoc elsewhere. A new dependency
+goes into the bot's own `requirements.txt` (or the root file for operator
+scripts), then `.venv/bin/pip install -r requirements.txt`. The scripts read
+credentials from `.env` through `ssh_config.py`. The live stack runs from
+`/home/signalbot/bots`. Tests run per bot folder with Python 3.10 or newer:
+`../.venv/bin/python -m unittest discover -p 'test_*.py'`.
