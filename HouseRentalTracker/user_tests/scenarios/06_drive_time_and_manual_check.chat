@@ -1,0 +1,43 @@
+# Title: Drive times from your town, a full listing, and checking by hand (group, English)
+
+@chat group roadtrip
+@setup anna en
+anna: drive from Freiburg
+  = 🚗 Drive times are now calculated from Freiburg.
+anna: drive from Atlantis
+  ~ could not find that place
+anna: drive from
+  ~ Usage: drive from <city>
+anna: add https://haus-am-see.example/objekt/4711
+  ~ Name from the listing: Haus am See mit Steg
+anna: 2027-07-03
+anna: 2027-07-10
+anna: 6
+  ~ Add 'Haus am See mit Steg'?
+anna: yes
+  ~ ✅ Rental added: Haus am See mit Steg.
+anna: overview
+  ~ availability: free
+  ~ price per night: €180,00
+  ~ location: Titisee-Neustadt, Baden-Württemberg, DE
+  ~ drive from Freiburg:
+  !~ drive from Freiburg: n/a
+  ~ bedrooms/bathrooms: 4/2.0
+  ~ rating: 4.8
+ben: check
+  ~ No changes found
+@site haus-am-see price 210
+ben: check
+  ~ Change for 'Haus am See mit Steg'
+  ~ €210,00
+# The manual check already told the chat, so the scheduled check has nothing new.
+@scheduled-check
+  push none
+@site haus-am-see booked
+@scheduled-check
+  push ~ Change for 'Haus am See mit Steg'
+  push ~ booked
+anna: stats
+  ~ rentals you added: 1
+ben: stats
+  ~ You have not added any rentals yet

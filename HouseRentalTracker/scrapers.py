@@ -117,6 +117,22 @@ def _parse_price_details(content: dict) -> tuple[float | None, float | None, flo
         )
         cleaning_fee = _first_number(booking, "cleaningFee", "cleaning")
 
+    # Casamundo's checkout answer: content.priceDetails.{travelPrice,nightPrice}.raw, cleaning
+    # in includedServices as FINAL_CLEANING items (one per cleaning, e.g. final + pets).
+    details = content.get("priceDetails")
+    if isinstance(details, dict) and isinstance(details.get("travelPrice"), dict):
+        currency = details.get("currency") or currency
+        total_price = total_price or _first_number(details["travelPrice"], "raw", "rawEuro")
+        if isinstance(details.get("nightPrice"), dict):
+            price_per_night = price_per_night or _first_number(details["nightPrice"], "raw")
+        cleaning = [
+            _first_number(item, "rawPrice")
+            for item in details.get("includedServices") or []
+            if isinstance(item, dict) and item.get("category") == "FINAL_CLEANING"
+        ]
+        if cleaning_fee is None and any(c is not None for c in cleaning):
+            cleaning_fee = round(sum(c for c in cleaning if c is not None), 2)
+
     price_breakdown = content.get("priceBreakdown") or content.get("prices")
     if isinstance(price_breakdown, list):
         for item in price_breakdown:
@@ -248,12 +264,29 @@ class HomeToGoAdapter:
             location_name=location_name,
             lat=lat,
             lon=lon,
-            guests_max=guests,
+            guests_max=None,  # the API gives no capacity; `guests` is only what was searched
             bedrooms=int(bedrooms) if bedrooms is not None else None,
             bathrooms=float(bathrooms) if bathrooms is not None else None,
             cleaning_fee=cleaning_fee,
             error=error,
         )
+
+
+def _occupancy(item: dict, contains) -> int | None:
+    """How many people the house takes, as schema.org states it (occupancy maxValue or value)."""
+    for source in (item, contains if isinstance(contains, dict) else {}):
+        occupancy = source.get("occupancy")
+        if isinstance(occupancy, dict):
+            value = occupancy.get("maxValue") or occupancy.get("value")
+        else:
+            value = occupancy
+        try:
+            number = int(float(value))
+        except (TypeError, ValueError):
+            continue
+        if 0 < number <= 100:
+            return number
+    return None
 
 
 class JsonLdAdapter:
@@ -295,7 +328,7 @@ class JsonLdAdapter:
 
         lat, lon = _extract_coordinates(html)
         return ScrapeResult(
-            lat=lat, lon=lon, guests_max=guests, error="No vacation rental JSON-LD found.", page_html=html
+            lat=lat, lon=lon, error="No vacation rental JSON-LD found.", page_html=html
         )
 
     def _from_json_ld(self, item: dict, guests: int) -> ScrapeResult:
@@ -349,7 +382,7 @@ class JsonLdAdapter:
             location_name=location_name,
             lat=float(lat) if lat is not None else None,
             lon=float(lon) if lon is not None else None,
-            guests_max=guests,
+            guests_max=_occupancy(item, contains),
             bedrooms=int(bedrooms) if bedrooms is not None else None,
             bathrooms=float(bathrooms) if bathrooms is not None else None,
             rating=float(rating_value) if rating_value is not None else None,

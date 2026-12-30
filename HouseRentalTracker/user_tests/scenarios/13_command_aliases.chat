@@ -1,0 +1,60 @@
+# Title: Every way to say a command: English and German words, aliases, upper case (direct chat)
+
+anna: ?
+  ~ Holiday rental watcher
+anna: HELP
+  ~ Holiday rental watcher
+anna: hilfe
+  ~ Ferienunterkünfte beobachten
+anna: track https://haus-am-see.example/objekt/4711 2027-07-03 2027-07-10 6
+  ~ Add 'Haus am See mit Steg'?
+anna: Yes
+  ~ ✅ Rental added: Haus am See mit Steg.
+anna: neu https://www.casamundo.de/rental/950127ede8c77b30 2027-08-07 2027-08-21 8
+  ~ Add 'Familienorientiertes Chalet mit Garten'?
+anna: ja
+  ~ ✅ Rental added
+@db listings 2
+anna: list
+  ~ 1. Familienorientiertes Chalet mit Garten
+  ~ 2. Haus am See mit Steg
+anna: status
+  ~ Rental overview
+anna: Overview
+  ~ Rental overview
+anna: liste
+  ~ Rental overview
+anna: übersicht
+  ~ Rental overview
+anna: prüfen
+  ~ No changes found
+anna: jetzt prüfen
+  ~ No changes found
+anna: poll
+  ~ No changes found
+@site casamundo price 380
+anna: check
+  ~ Change for 'Familienorientiertes Chalet mit Garten'
+  ~ €380,00
+  !~ Haus am See mit Steg
+anna: verlauf Haus am See mit Steg
+  ~ History of 'Haus am See mit Steg'
+anna: webseiten
+  ~ Supported and added websites
+anna: sites
+  ~ Supported and added websites
+anna: statistik
+  ~ rentals you added: 2
+anna: fahrt von Karlsruhe
+  ~ Drive times are now calculated from Karlsruhe
+anna: origin Basel
+  ~ Basel
+anna: entfernen haus am see mit steg
+  ~ Rental removed
+anna: abbrechen
+  ~ Cancelled
+@db listings 1
+# A second person in a direct chat is someone else's chat: new and empty.
+@chat dm ben
+ben: list
+  ~ No rentals are being watched yet

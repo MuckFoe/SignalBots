@@ -1,0 +1,38 @@
+# Title: Syncing: the scheduled check finds price and availability changes (group, German)
+
+@chat group familie
+@setup anna de
+anna: hinzufügen https://www.casamundo.de/rental/950127ede8c77b30 2027-08-07 2027-08-21 8
+  ~ 'Familienorientiertes Chalet mit Garten' hinzufügen?
+anna: ja
+  ~ ✅ Unterkunft hinzugefügt
+@scheduled-check
+  push none
+@site casamundo price 399
+@scheduled-check
+  push ~ 📢 Änderung bei 'Familienorientiertes Chalet mit Garten'
+  push ~ Preis pro Nacht: 399,00 €
+  push ~ Gesamtpreis: 5.575,01 €
+@scheduled-check
+  push none
+@site casamundo booked
+@scheduled-check
+  push ~ 📢 Änderung bei 'Familienorientiertes Chalet mit Garten'
+  push ~ Verfügbarkeit: belegt
+@site casamundo available yes
+@site casamundo price 349
+@site casamundo down
+@scheduled-check
+@known a site that is down for one check is announced as "unknown", then again as free
+  push none
+@site casamundo up
+@scheduled-check
+  push ~ 349,00 €
+ben: verlauf Familienorientiertes Chalet mit Garten
+  ~ Verlauf von 'Familienorientiertes Chalet mit Garten'
+  ~ pro Nacht 399,00 €
+  ~ belegt
+  ~ pro Nacht 364,00 € · gesamt 5.085,97 €
+ben: übersicht
+  ~ Preis pro Nacht: 349,00 €
+  ~ Reinigungsgebühr: 294,00 €

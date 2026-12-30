@@ -50,6 +50,9 @@ class TripFreeTextTest(unittest.TestCase):
                               return_value=(ScrapeResult(available=True, total_price=100.0), None, None))
         p.start()
         self.addCleanup(p.stop)
+        title = mock.patch("listing_name.fetch_title", return_value=None)  # no page title: the host stays the name
+        title.start()
+        self.addCleanup(title.stop)
         self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
         ts.ensure_schema(self.conn)

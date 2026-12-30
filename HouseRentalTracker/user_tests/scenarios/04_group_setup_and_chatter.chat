@@ -1,0 +1,39 @@
+# Title: A new group: language setup, help, admin commands, and staying quiet on chatter
+
+@chat group wg-kueche
+# Before the language is chosen, the bot answers in the language it reads.
+anna: Hallo zusammen!
+  ~ Wähle zuerst die Sprache
+ben: what is this bot?
+  ~ choose the language
+anna: deutsch
+  ~ Deutsch
+  ~ Alles eingerichtet
+ben: hilfe
+  ~ Ferienunterkünfte beobachten
+  ~ hinzufügen <Link>
+# "help" in English still gets the chat's language.
+ben: help
+  ~ Ferienunterkünfte beobachten
+# People talking among themselves: the bot says nothing.
+ben: Wer bringt am Samstag den Kuchen mit?
+  silent
+anna: 😂😂
+  silent
+anna: ok
+  silent
+anna: sehen wir uns morgen?
+  silent
+# Language is an admin thing in groups.
+ben: sprache englisch
+  ~ admin
+anna: admin sprache englisch
+  ~ English
+anna: help
+  ~ Holiday rental watcher
+anna: admin help
+  ~ Admin commands
+anna: admin sprache deutsch
+  ~ Deutsch
+anna: sprache
+  ~ Aktuelle Sprache: Deutsch

@@ -11,6 +11,7 @@ from drive_time import format_drive_time
 from poller import Poller
 import action_plan
 import free_text
+import listing_name
 import listing_resolver
 import trip_free_text
 import listing_questions
@@ -100,6 +101,8 @@ TEXT = {
         ),
         "add_url": "Send me the link to the rental, or cancel.",
         "add_label": "Which name should I save this rental under?\nSuggestion: {suggested}\nReply with a name, or cancel.",
+        "add_named": "🏠 Name from the listing: {label}\n(Another name? Reply: name <new name>)",
+        "add_renamed": "🏠 Name: {label}",
         "add_check_in": "Check-in date for the price check (YYYY-MM-DD, e.g. 2027-07-01), or cancel.",
         "add_check_out": "Check-out date (YYYY-MM-DD, e.g. 2027-07-08), or cancel.",
         "add_guests": "How many guests? Reply with a number, or cancel.",
@@ -108,7 +111,7 @@ TEXT = {
             "- {url}\n"
             "- {check_in} to {check_out}, {guests} guest(s)\n"
             "- website: {host} ({adapter})\n"
-            "Reply: yes, no or cancel."
+            "Reply: yes, no or cancel. Another name: name <new name>"
         ),
         "added": "✅ Rental added: {label}.",
         "already_exists": "A rental called '{label}' already exists.",
@@ -206,6 +209,8 @@ TEXT = {
         ),
         "add_url": "Schick mir den Link zur Unterkunft – oder abbrechen.",
         "add_label": "Unter welchem Namen soll ich die Unterkunft speichern?\nVorschlag: {suggested}\nAntworte mit einem Namen oder mit abbrechen.",
+        "add_named": "🏠 Name aus dem Inserat: {label}\n(Anderer Name? Antworte: name <neuer Name>)",
+        "add_renamed": "🏠 Name: {label}",
         "add_check_in": "Anreisedatum für die Preisabfrage (JJJJ-MM-TT, z.B. 2027-07-01) – oder abbrechen.",
         "add_check_out": "Abreisedatum (JJJJ-MM-TT, z.B. 2027-07-08) – oder abbrechen.",
         "add_guests": "Wie viele Gäste? Antworte mit einer Zahl oder mit abbrechen.",
@@ -214,7 +219,7 @@ TEXT = {
             "- {url}\n"
             "- {check_in} bis {check_out}, Gäste: {guests}\n"
             "- Webseite: {host} ({adapter})\n"
-            "Antworte: ja, nein oder abbrechen."
+            "Antworte: ja, nein oder abbrechen. Anderer Name: name <neuer Name>"
         ),
         "added": "✅ Unterkunft hinzugefügt: {label}.",
         "already_exists": "Eine Unterkunft mit dem Namen '{label}' gibt es schon.",
@@ -649,6 +654,41 @@ def _extract_add_payload(command_text: str, command_lowered: str) -> str | None:
     return None
 
 
+def _page_name(storage: Storage, scope_id: str, url: str, adapter_id: str) -> str | None:
+    """The name the listing's page gives it, unique in the chat (spec 007 FR2); None: ask."""
+    existing = [row["label"] for row in storage.list_listings(scope_id)]
+    return listing_name.infer_name(url, adapter_id, existing)
+
+
+def _after_link(storage: Storage, scope_id: str, sender: str, language: str, url: str, adapter_id: str) -> str:
+    """A link alone: name it from the page and ask for check-in; no name found: ask for one."""
+    name = _page_name(storage, scope_id, url, adapter_id)
+    if name is None:
+        suggested = hostname(url)[:80]
+        storage.update_pending_listing_add(scope_id, sender, "label", url=url, adapter_id=adapter_id, label=suggested)
+        return _text(language, "add_label", suggested=suggested)
+    storage.update_pending_listing_add(scope_id, sender, "check_in", url=url, adapter_id=adapter_id, label=name)
+    return _text(language, "add_named", label=name) + "\n\n" + _text(language, "add_check_in")
+
+
+_RENAME = re.compile(r"^\s*name\s*:?\s+(?P<name>.+?)\s*$", re.I | re.S)
+
+
+def _rename_pending(storage: Storage, registry: ScraperRegistry, scope_id: str, sender: str,
+                    language: str, pending, text: str) -> str | None:
+    """'name <new name>' during an add, after the link: keep the step, change the name."""
+    m = _RENAME.match(text)
+    if not m or pending["step"] in ("url", "label"):
+        return None
+    name = m.group("name").strip()[:80]
+    storage.update_pending_listing_add(
+        scope_id, sender, pending["step"], url=pending["url"], label=name, check_in=pending["check_in"],
+        check_out=pending["check_out"], guests=pending["guests"], adapter_id=pending["adapter_id"],
+    )
+    return _text(language, "add_renamed", label=name) + "\n\n" + _listing_step_prompt(
+        storage, registry, scope_id, sender, language)
+
+
 def _try_start_quick_add(
     storage: Storage,
     registry: ScraperRegistry,
@@ -668,18 +708,9 @@ def _try_start_quick_add(
     adapter = registry.detect(url, scope_id)
     if adapter is None:
         return _text(language, "unsupported_site")
-    suggested = hostname(url)[:80]
     storage.start_pending_listing_add(scope_id, sender)
     if len(parts) == 1:
-        storage.update_pending_listing_add(
-            scope_id,
-            sender,
-            "label",
-            url=url,
-            adapter_id=adapter.adapter_id,
-            label=suggested,
-        )
-        return _text(language, "add_label", suggested=suggested)
+        return _after_link(storage, scope_id, sender, language, url, adapter.adapter_id)
     if len(parts) < 3:
         storage.clear_pending_listing_add(scope_id, sender)
         return _text(language, "invalid_date")
@@ -702,6 +733,7 @@ def _try_start_quick_add(
         return _text(language, "invalid_guests")
     check_in_text = format_date(check_in)
     check_out_text = format_date(check_out)
+    suggested = _page_name(storage, scope_id, url, adapter.adapter_id) or hostname(url)[:80]
     storage.update_pending_listing_add(
         scope_id,
         sender,
@@ -750,6 +782,10 @@ def _handle_pending_add(
         storage.clear_pending_listing_add(scope_id, sender)
         return _text(language, "cancelled")
 
+    renamed = _rename_pending(storage, registry, scope_id, sender, language, pending, text)
+    if renamed is not None:
+        return renamed
+
     step = pending["step"]
     if step == "url":
         if not _looks_like_url(text):
@@ -758,16 +794,7 @@ def _handle_pending_add(
         adapter = registry.detect(url, scope_id)
         if adapter is None:
             return _text(language, "unsupported_site")
-        suggested = hostname(url)[:80]
-        storage.update_pending_listing_add(
-            scope_id,
-            sender,
-            "label",
-            url=url,
-            adapter_id=adapter.adapter_id,
-            label=suggested,
-        )
-        return _text(language, "add_label", suggested=suggested)
+        return _after_link(storage, scope_id, sender, language, url, adapter.adapter_id)
 
     if step == "label":
         label = text.strip()

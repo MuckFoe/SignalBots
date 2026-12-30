@@ -228,7 +228,32 @@ class Storage:
                 "scope_id TEXT NOT NULL, sender TEXT NOT NULL, trip_ids TEXT NOT NULL, "
                 "PRIMARY KEY(scope_id, sender))"
             )
+            self._drop_searched_guest_counts(conn)
             conn.commit()
+
+    _CAPACITY_FIX_KEY = "fix:capacity_was_search_guests"
+
+    def _drop_searched_guest_counts(self, conn: sqlite3.Connection) -> None:
+        """Once: forget every house capacity read before 2026-12-30 (spec 007 FR4).
+
+        The scrapers stored the searched guest count as the house's capacity, so
+        "max_guests" in the listing file said whatever the chat asked for. The real
+        capacity comes back at the next read of a page that states it.
+        """
+        listing_facts.ensure_schema(conn)
+        if conn.execute("SELECT 1 FROM bot_state WHERE key = ?", (self._CAPACITY_FIX_KEY,)).fetchone():
+            return
+        rows = conn.execute(
+            "SELECT DISTINCT scope_id, listing_id FROM listing_fact WHERE mark = 'page' AND fact_key = 'max_guests'"
+        ).fetchall()
+        conn.execute("DELETE FROM listing_fact WHERE mark = 'page' AND fact_key = 'max_guests'")
+        for row in rows:
+            listing_facts._invalidate(conn, row["scope_id"], row["listing_id"], {"max_guests"})
+        conn.execute("UPDATE listings SET guests_max = NULL")
+        conn.execute(
+            "INSERT INTO bot_state (key, value, updated_at) VALUES (?, ?, datetime('now'))",
+            (self._CAPACITY_FIX_KEY, str(len(rows))),
+        )
 
     def _ensure_dialogue_columns(self, conn: sqlite3.Connection, table: str) -> None:
         self._ensure_column(conn, table, "last_activity_at", "TEXT NOT NULL DEFAULT (datetime('now'))")

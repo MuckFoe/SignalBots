@@ -1,0 +1,36 @@
+# Title: Quick add with dates, change the name, same house twice, remove and history
+
+anna: add https://www.casamundo.de/rental/950127ede8c77b30 2027-08-07 2027-08-21 8
+  ~ Add 'Familienorientiertes Chalet mit Garten'?
+  ~ 2027-08-07 to 2027-08-21, 8 guest(s)
+anna: name Sauna-Chalet
+  ~ 🏠 Name: Sauna-Chalet
+  ~ Add 'Sauna-Chalet'?
+anna: yes
+  = ✅ Rental added: Sauna-Chalet.
+# Same house, other dates: the page name is free again, so it is used as is.
+anna: add https://www.casamundo.de/rental/950127ede8c77b30 2027-10-02 2027-10-16 8
+  ~ Add 'Familienorientiertes Chalet mit Garten'?
+anna: yes
+  ~ ✅ Rental added: Familienorientiertes Chalet mit Garten.
+# Third time: that name is taken now, so it gets a number.
+anna: add https://www.casamundo.de/rental/950127ede8c77b30
+  ~ Name from the listing: Familienorientiertes Chalet mit Garten 2
+anna: cancel
+  = ↩️ Cancelled.
+@db listings 2
+anna: history Sauna-Chalet
+  ~ History of 'Sauna-Chalet'
+anna: history sauna-chalet
+  ~ History of 'sauna-chalet'
+anna: history Villa Kunterbunt
+  ~ Villa Kunterbunt
+anna: remove Villa Kunterbunt
+  ~ ⚠️ The rental 'Villa Kunterbunt' was not found.
+anna: remove Sauna-Chalet
+  = 🗑️ Rental removed: Sauna-Chalet.
+@db listings 1
+anna: overview
+  ~ 1. Familienorientiertes Chalet mit Garten
+  ~ 2027-10-02 to 2027-10-16
+  !~ Sauna-Chalet

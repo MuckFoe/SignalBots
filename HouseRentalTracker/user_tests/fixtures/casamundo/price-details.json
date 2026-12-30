@@ -1,0 +1,357 @@
+{
+ "hasErrors": false,
+ "errorCode": null,
+ "errorLabel": null,
+ "errorMessage": null,
+ "infoMessage": null,
+ "content": {
+  "isAgentMode": false,
+  "isTestMode": false,
+  "locale": "de_DE",
+  "market": "casamundo_de",
+  "isAvailabilityChecked": true,
+  "pciCCOnlyProvider": false,
+  "priceDetails": {
+   "isAvailable": true,
+   "displayExtrasInSplitCheckout": false,
+   "isBookable": true,
+   "bookedOut": false,
+   "currency": "EUR",
+   "isBindingInquiry": false,
+   "price": {
+    "label": "Preis für 14 Nächte",
+    "price": "5.085,97 €",
+    "description": null,
+    "raw": 5085.97
+   },
+   "travelPrice": {
+    "label": "Gesamt",
+    "price": "5.085,97 €",
+    "description": null,
+    "raw": 5085.97,
+    "rawEuro": 5085.97,
+    "rawWithoutBasketItems": 5085.97
+   },
+   "nightPrice": {
+    "label": "Preis pro Nacht",
+    "price": "364 €",
+    "description": null,
+    "raw": 363.28357142857146
+   },
+   "nightPriceNoTax": {
+    "label": "Preis pro Nacht",
+    "price": "357 €",
+    "description": null,
+    "raw": 356.28357142857146
+   },
+   "travelPriceNoTax": {
+    "label": "Gesamt",
+    "price": "4.987,97 €",
+    "description": null,
+    "raw": 4987.97
+   },
+   "travelPriceWithRefundable": null,
+   "taxesAndFees": null,
+   "usePriceNoTax": false,
+   "calculableFeesExcluded": false,
+   "ept": "bft",
+   "isDiscountCouponEnabled": false,
+   "discountCoupon": null,
+   "discount": null,
+   "installments": {
+    "payNow": {
+     "label": "Anzahlung jetzt fällig",
+     "price": "1.017,19 €",
+     "raw": 1017.19
+    },
+    "payLater": {
+     "label": "Fällig am 05.07.2027.",
+     "price": "4.068,78 €",
+     "warning": "Die zweite Zahlung wird am 05.07.2027 automatisch von deiner ausgewählten Zahlungsmethode abgebucht.\nWenn du mit iDEAL | Wero bezahlt hast, wird die zweite Zahlung per SEPA-Lastschrift eingezogen.",
+     "raw": 4068.78
+    },
+    "payAtProperty": null,
+    "payAllAtProperty": false,
+    "paySeparately": null,
+    "rentalPriceSplitInInstallments": true
+   },
+   "basketItems": null,
+   "freeInsurance": null,
+   "includedServices": [
+    {
+     "label": "services fees",
+     "price": "218,32 €",
+     "description": "",
+     "detailsLink": null,
+     "actionName": "Inbegriffen",
+     "rawPrice": 218.32,
+     "category": "BOOKING_FEE",
+     "categoryRaw": "service_charge"
+    },
+    {
+     "label": "Ortstaxe",
+     "price": "98,00 €",
+     "description": "",
+     "detailsLink": null,
+     "actionName": "Inbegriffen",
+     "rawPrice": 98,
+     "category": "CITY_TAX",
+     "categoryRaw": "city_tax"
+    },
+    {
+     "label": "Endreinigung",
+     "price": "29,00 €",
+     "description": "",
+     "detailsLink": null,
+     "actionName": "Inbegriffen",
+     "rawPrice": 29,
+     "category": "FINAL_CLEANING",
+     "categoryRaw": "final_cleaning"
+    },
+    {
+     "label": "Endreinigung",
+     "price": "265,00 €",
+     "description": "",
+     "detailsLink": null,
+     "actionName": "Inbegriffen",
+     "rawPrice": 265,
+     "category": "FINAL_CLEANING",
+     "categoryRaw": "final_cleaning"
+    },
+    {
+     "label": "Zusätzliche Gebühren",
+     "price": "109,16 €",
+     "description": "",
+     "detailsLink": null,
+     "actionName": "Inbegriffen",
+     "rawPrice": 109.16,
+     "category": null,
+     "categoryRaw": "other"
+    }
+   ],
+   "bookableServices": null,
+   "optionalOnArrivalServices": null,
+   "selfOrganisedServices": null,
+   "deposit": {
+    "label": "Kaution",
+    "price": "2.500,00 €",
+    "description": "",
+    "heading": "Nicht im Gesamtpreis enthalten. Vor der Anreise zu zahlen.",
+    "category": null,
+    "categoryRaw": "damage-deposit"
+   },
+   "deposits": {
+    "heading": "Nicht im Gesamtpreis enthalten. Vor der Anreise zu zahlen.",
+    "services": [
+     {
+      "label": "Kaution",
+      "price": "2.500,00 €",
+      "description": "",
+      "rawPrice": 2500,
+      "category": null,
+      "categoryRaw": "damage-deposit"
+     }
+    ]
+   },
+   "feesOnArrival": null,
+   "feesOnArrivalSum": null,
+   "serviceFees": null,
+   "specialFeesOnArrival": null,
+   "bookedServices": null,
+   "paymentFee": null,
+   "includedFees": null,
+   "includedDeposits": null,
+   "pandaTracking": {
+    "isAvailable": true,
+    "htgErrorCode": null,
+    "ppnEur": 364,
+    "callType": "JmAPI",
+    "checkInAge": 0,
+    "cacheType": "realTimeCall"
+   }
+  },
+  "bookingDetails": {
+   "termsAndConditionsDetails": {
+    "dataFrames": null,
+    "content": null,
+    "link": null,
+    "isFallback": true
+   },
+   "paymentDetails": {
+    "dataFrames": null,
+    "content": null,
+    "link": null,
+    "isFallback": true
+   },
+   "cancellationDetails": {
+    "dataFrames": [
+     {
+      "date": "Bis zum 8 Juli 2027, 23:59:59 Uhr (Berliner Zeit)",
+      "text": "Volle Rückerstattung",
+      "percentage": 100,
+      "type": "green"
+     },
+     {
+      "date": "Ab dem 9 Juli 2027",
+      "text": "50% Rückerstattung",
+      "percentage": 50,
+      "type": "yellow"
+     },
+     {
+      "date": "Ab dem 24 Juli 2027 bis zur Anreise",
+      "text": "Keine Rückerstattung",
+      "percentage": 0,
+      "type": "red"
+     },
+     {
+      "date": "7 Aug. 2027",
+      "text": "Anreise",
+      "percentage": 0,
+      "type": "checkin"
+     }
+    ],
+    "content": null,
+    "link": null,
+    "isFallback": false,
+    "cancellationFreeUntil": "2027-07-08",
+    "cancellationPartialUntil": "2027-07-23"
+   },
+   "bookingButtonLabel": "labels.book_now",
+   "isBindingInquiry": false,
+   "bookingDetailsLabel": "note.we_will_send_you_to_partner_with_details_cancellation_only",
+   "termsDesc": "Der Mietvertrag wird direkt mit dem Anbieter abgeschlossen. Indem du unten auf den Button klickst, akzeptierst du die [link href=\"https://www.casamundo.de/info/agb\" target=\"_blank\"]Nutzungsbedingungen[/link] und die [link href=\"https://www.casamundo.de/info/sicherheit-datenschutz-bei-casamundo\" target=\"_blank\"]Datenschutzerklärung[/link] von Casamundo.",
+   "cancellationFreeUntil": "08.07.2027",
+   "availabilityCommentsTitle": null,
+   "availabilityComments": null,
+   "roomTitle": null,
+   "roomName": null
+  },
+  "AGB": {
+   "providerName": "Rock in Share",
+   "providerContent": "",
+   "privacyPolicyURL": "https://www.casamundo.de/info/sicherheit-datenschutz-bei-casamundo",
+   "selected": false,
+   "AGBTranslationKey": "client.form.agb.only_htg.text",
+   "AGBTranslationKeyAutoConfirmation": "client.payment_type.form.agb.only_htg.text",
+   "AGBContent": {
+    "content": []
+   }
+  },
+  "completed": true,
+  "customerSupport": {
+   "isCustomerSupportAvailable": true
+  },
+  "additionalCosts": null,
+  "lowestPrice": null,
+  "paymentType": {
+   "isHtgPayments": true,
+   "isCondensedCheckout": false,
+   "options": [
+    {
+     "label": "Karten",
+     "value": "htgCreditCard__payInInstallments",
+     "description": "Bezahlen Sie auf der nächsten Seite mit Kreditkarte, Debitkarte oder Prepaid-Karte, um deine Buchung zu bestätigen.",
+     "hasPaymentStep": true,
+     "subTypeIcons": [
+      "maestro",
+      "mc",
+      "visa"
+     ],
+     "group": "payInInstallments"
+    },
+    {
+     "label": "PayPal",
+     "value": "htgPayPal__payInInstallments",
+     "description": "Zahl via PayPal auf der nächsten Seite, um deine Buchung zu bestätigen",
+     "hasPaymentStep": true,
+     "subTypeIcons": [
+      "payPal"
+     ],
+     "group": "payInInstallments"
+    },
+    {
+     "label": "Apple Pay",
+     "value": "htgApplePay__payInInstallments",
+     "description": "Zahl via Apple Pay auf der nächsten Seite, um deine Buchung zu bestätigen",
+     "hasPaymentStep": true,
+     "subTypeIcons": [
+      "maestro",
+      "mc",
+      "visa"
+     ],
+     "group": "payInInstallments"
+    },
+    {
+     "label": "Google Pay",
+     "value": "htgGooglePay__payInInstallments",
+     "description": "Zahl via Google Pay auf der nächsten Seite, um deine Buchung zu bestätigen",
+     "hasPaymentStep": true,
+     "subTypeIcons": [
+      "googlePay"
+     ],
+     "group": "payInInstallments"
+    },
+    {
+     "label": "Karten",
+     "value": "htgCreditCard__payNow",
+     "description": "Bezahlen Sie auf der nächsten Seite mit Kreditkarte, Debitkarte oder Prepaid-Karte, um deine Buchung zu bestätigen.",
+     "hasPaymentStep": true,
+     "subTypeIcons": [
+      "maestro",
+      "mc",
+      "visa"
+     ],
+     "group": "payNow"
+    },
+    {
+     "label": "PayPal",
+     "value": "htgPayPal__payNow",
+     "description": "Zahl via PayPal auf der nächsten Seite, um deine Buchung zu bestätigen",
+     "hasPaymentStep": true,
+     "subTypeIcons": [
+      "payPal"
+     ],
+     "group": "payNow"
+    },
+    {
+     "label": "Apple Pay",
+     "value": "htgApplePay__payNow",
+     "description": "Zahl via Apple Pay auf der nächsten Seite, um deine Buchung zu bestätigen",
+     "hasPaymentStep": true,
+     "subTypeIcons": [
+      "maestro",
+      "mc",
+      "visa"
+     ],
+     "group": "payNow"
+    },
+    {
+     "label": "Google Pay",
+     "value": "htgGooglePay__payNow",
+     "description": "Zahl via Google Pay auf der nächsten Seite, um deine Buchung zu bestätigen",
+     "hasPaymentStep": true,
+     "subTypeIcons": [
+      "googlePay"
+     ],
+     "group": "payNow"
+    }
+   ],
+   "activeIndex": 0,
+   "activeValue": "htgCreditCard__payInInstallments",
+   "fieldValue": "htgCreditCard__payInInstallments"
+  },
+  "paymentGroups": [
+   {
+    "id": "payInInstallments",
+    "label": "Zahle in 2 Raten"
+   },
+   {
+    "id": "payNow",
+    "label": "Jetzt bezahlen"
+   }
+  ],
+  "debug_stuff": {
+   "is_debug_mode": false
+  }
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "hasErrors": false,
+ "errorCode": null,
+ "errorLabel": null,
+ "errorMessage": null,
+ "infoMessage": null,
+ "content": {
+  "isAvailabilityChecked": true,
+  "isAvailable": true,
+  "pandaTracking": {
+   "isAvailable": true,
+   "htgErrorCode": null,
+   "ppnEur": 364,
+   "callType": "JmAPI",
+   "checkInAge": 0,
+   "cacheType": "realTimeCall"
+  }
+ }
+}

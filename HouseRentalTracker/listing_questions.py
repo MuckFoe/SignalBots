@@ -254,6 +254,28 @@ def _vocabulary_key(note: str) -> str | None:
     return None
 
 
+_GUEST_WORD = r"(?:g(?:ä|ae)ste?n?|personen|person|leute|menschen|guests?|people|persons?)"
+_CAPACITY_RX = (
+    re.compile(rf"(?<![\d.,])(\d{{1,3}})\s*{_GUEST_WORD}(?!\w)", re.I),            # "max. 8 Gäste", "für 8 Personen"
+    re.compile(r"\b(?:sleeps|schläft|schlaeft)\s+(\d{1,3})(?![\d.,])", re.I),         # "sleeps 8"
+)
+
+
+def _capacity_answer(note: str) -> tuple[str, str] | None:
+    """("max_guests", "8") for a note that says how many people the house takes (spec 007 FR4).
+
+    Exactly one number in the note, next to a guest word ("max. 8 Gäste", "Platz für
+    8 Personen", "sleeps 8", "up to 8 guests"); anything else stays a free note.
+    """
+    if len(re.findall(r"\d+(?:[.,]\d+)?", note or "")) != 1:
+        return None
+    for rx in _CAPACITY_RX:
+        m = rx.search(note)
+        if m and 0 < int(m.group(1)) <= 100:
+            return "max_guests", m.group(1)
+    return None
+
+
 def _as_requirement(item):
     """A ``Requirement`` as is; a bare requirement name is read with ``parse_condition``."""
     if hasattr(item, "cond"):
@@ -364,7 +386,7 @@ def _note_key(note: str, requirement_names=()) -> str:
     key = _vocabulary_key(note)
     if key:
         return key
-    answer = _requirement_answer(note, requirement_names)
+    answer = _capacity_answer(note) or _requirement_answer(note, requirement_names)
     if answer:
         return answer[0]
     return f"note:{_slug(note)}"
@@ -444,7 +466,7 @@ def _save_note(conn, scope_id, listing_id, note, sender, lang, today, replace: b
     value = note
     key = _vocabulary_key(note)
     if key is None:
-        answer = _requirement_answer(note, [r for _t, reqs in trips for r in reqs])
+        answer = _capacity_answer(note) or _requirement_answer(note, [r for _t, reqs in trips for r in reqs])
         if answer:
             key, value = answer
         else:

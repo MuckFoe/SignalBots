@@ -16,11 +16,18 @@ availability changes.
 - **FR1** — Group setup, language, `admin` prefix and `admin language` work as
   in the chore bot (spec 005, FR3–FR5). The person who sets the language
   becomes admin.
-- **FR2** — `add` starts a guided add: link, name (with a suggestion from the
-  page), check-in, check-out, guests, then a confirmation that names the
-  website and the adapter. `add <link>` and
-  `add <link> <check-in> <check-out> [guests]` fill in steps. Dates are
+- **FR2** — `add` starts a guided add: link, check-in, check-out, guests,
+  then a confirmation that names the website and the adapter. `add <link>`
+  and `add <link> <check-in> <check-out> [guests]` fill in steps. Dates are
   YYYY-MM-DD, check-out must be after check-in, and guests must be 1–30.
+  The name comes from the listing (built 2026-12-30): its title (HomeToGo app
+  data, else the page's schema.org name, og:title or `<title>`), cut to the
+  first clause (at most 40 characters), without the site's own name, plus the
+  place when the title ends in "- <place>". A name the chat already uses gets
+  " 2", " 3", …. The reply shows the name, and `name <new name>` changes it at
+  any later step of the add. Only when the page gives no usable title (a bot
+  check, an error page, just the site's name) does the bot ask for a name,
+  with the host as suggestion, as before.
 - **FR3** — Every http(s) link is accepted. The HomeToGo family (HomeToGo,
   Casamundo, fewo-direkt, …) is read through its API, and any other page as a
   generic page (schema.org JSON-LD, then the LLM reader of spec 008). A website
@@ -30,7 +37,16 @@ availability changes.
   added websites used the HomeToGo adapter and were shared by all groups.)
 - **FR4** — On add, the rental is read once and stored with what was found:
   availability, price per night, total, cleaning fee, currency, title,
-  location, bedrooms, bathrooms, rating, and drive time.
+  location, bedrooms, bathrooms, rating, and drive time. Casamundo's checkout
+  answer gives the total as `priceDetails.travelPrice` and the cleaning fee as
+  its `FINAL_CLEANING` items, added up (read since 2026-12-30; before that,
+  Casamundo rentals showed no total). The capacity (how many people the
+  house takes) is only what the page states: schema.org `occupancy`
+  (`maxValue` or `value`), or the LLM reader of spec 008. The HomeToGo API
+  gives none. The guest count of the search is never the capacity (fixed
+  2026-12-30: until then every scraper stored the searched guests as the
+  capacity, so "at least N guests" was met by any search for N. Those stored
+  capacities were dropped once at the first start after the fix).
 - **FR5** — `overview` (also `list`, `status`) shows every rental of the group
   with stay, nights, guests, availability, prices, cleaning fee, location,
   drive time, rooms, rating, last checked and last changed.
@@ -82,7 +98,10 @@ availability changes.
 - **FR1** — `deutsch` in a new rental group completes setup, and the sender is
   admin.
 - **FR2** — `add <link> 2027-07-08 2027-07-01 4` returns "check-out must be
-  after check-in".
+  after check-in". `add https://www.casamundo.de/rental/950127ede8c77b30`
+  answers "Name from the listing: Familienorientiertes Chalet mit Garten" and
+  asks for the check-in; `name Sauna-Chalet` then keeps the step and the
+  listing is saved as Sauna-Chalet.
 - **FR3** — `add not-a-link` returns "That does not look like a valid link".
   After `add website example.com` in group A, `websites` lists example.com in
   A but not in B, and a link to it is read as a generic page in both.

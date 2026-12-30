@@ -1,5 +1,56 @@
 # Changelog
 
+## 2026-12-30 – Rental bot: the link is enough; Casamundo total price; real guest capacity
+
+### For the groups
+
+Only the rental bot changed; chore and expense chats get no message.
+
+```rentals-de
+🔧 Ferienhaus-Bot: Link genügt
+
+🏠 Neues Haus? Einfach „hinzufügen <Link>“. Der Bot holt den Namen aus dem Inserat, z. B. „Familienorientiertes Chalet mit Garten“, und fragt gleich nach den Daten.
+
+✏️ Anderer Name gewünscht? Während des Hinzufügens „name Sauna-Chalet“ schreiben.
+
+💶 Bei Casamundo-Häusern zeigt der Bot jetzt auch den Gesamtpreis und die Reinigungsgebühr. Bei der nächsten Prüfung meldet er sie deshalb einmal als Änderung.
+
+👥 Korrektur bei „mindestens X Gäste“: Der Bot hat bisher die gesuchte Gästezahl für die Größe des Hauses gehalten. Ein Haus für 6 galt so bei einer Reise für 8 als passend. Jetzt zählt nur, was im Inserat steht. Steht dort nichts, ist es „unbekannt“. Schreibt dann einfach z. B. „Notiz Haus 2: max. 8 Gäste“. Bei der nächsten Prüfung meldet der Bot, wo sich dadurch etwas ändert.
+```
+
+```rentals-en
+🔧 Rental bot: the link is enough
+
+🏠 New house? Just "add <link>". The bot takes the name from the listing, e.g. "Familienorientiertes Chalet mit Garten", and goes straight to the dates.
+
+✏️ Want another name? Write "name Sauna Chalet" while adding.
+
+💶 For Casamundo houses the bot now also shows the total price and the cleaning fee. Because of that, the next check reports them once as a change.
+
+👥 Fix for "at least X guests": the bot took the number of guests you searched for as the size of the house, so a house for 6 counted as fitting a trip for 8. Now only what the listing says counts. If it says nothing, it's "unknown": just write e.g. "note for house 2: sleeps 8". The next check tells you where this changes a result.
+```
+
+### Under the hood
+
+- Spec 007 FR2: `listing_name.py` reads the title (HomeToGo `rental-app-data`, else JSON-LD name,
+  og:title, `<title>`), keeps the first clause (≤ 40 chars), drops the site name, adds "(place)"
+  from a trailing "- place", rejects bot-check/error titles, and numbers duplicates. `add <link>`
+  and the step-by-step link step skip the name question; `name <x>` works at every later step.
+  No usable title: the old name question with the host as suggestion.
+- Spec 007 FR4: `_parse_price_details` reads Casamundo's `content.priceDetails` (travelPrice,
+  nightPrice, `FINAL_CLEANING` items). `bookingDetails` in the same answer hid it, so totals were
+  always n/a. Existing Casamundo listings get one change message at the next check.
+- Spec 007 FR4: no scraper sets `guests_max` to the searched guests any more (HomeToGo: None;
+  JSON-LD: `occupancy` maxValue/value). `Storage._drop_searched_guest_counts` deletes every
+  `max_guests` page fact once (bot_state `fix:capacity_was_search_guests`), invalidates facts
+  derived from it and clears `listings.guests_max`. Notes are kept. Requirement results that
+  move from met/not met to unknown are announced at the next check (spec 014 FR15).
+- Spec 014 FR10: a note with one number next to a guest word ("max. 8 Gäste", "sleeps 8") is
+  stored as `max_guests` (`listing_questions._capacity_answer`).
+- New `HouseRentalTracker/user_tests/`: whole chats sent through `/internal/handle` and the
+  scheduled poll, a fake web with the two real sample listings recorded, `@known` for bugs not
+  fixed yet, `--llm` for free text. See its README.
+
 ## 2026-12-30 – Chore bot: a chore done several times
 
 ### For the groups

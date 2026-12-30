@@ -1,0 +1,23 @@
+# Title: Add the fewo-direkt chalet with nothing but the link (direct chat, German)
+#
+# fewo-direkt.de belongs to Vrbo/Expedia now. The page gives its title, so the
+# name works; it gives no price without a browser, so price stays unknown.
+
+anna: sprache deutsch
+  ~ Deutsch
+anna: hinzufügen https://www.fewo-direkt.de/ferienwohnung-ferienhaus/p1332801a?chkin=2027-06-05&chkout=2027-06-19&d1=2027-06-05&d2=2027-06-19&startDate=2027-06-05&endDate=2027-06-19&flexibility=2_WEEK&searchRange=2027-06-01_2027-06-30&searchRange=2027-10-01_2027-10-31&flexibleSearchRequirement=INCLUDE_WEEKEND&x_pwa=1&rfrr=HSR&pwa_ts=1798468695115&referrerUrl=aHR0cHM6Ly93d3cuZmV3by1kaXJla3QuZGUvSG90ZWwtU2VhcmNo&useRewards=false&adults=8&children=1_17%2C1_1&regionId=553248635975750979&destination=Regierungsbezirk+Freiburg%2C+Baden-W%C3%BCrttemberg%2C+Deutschland&destType=BOUNDING_BOX&latLong=48.002611%2C7.823761&mapBounds=47.25997%2C6.93519&mapBounds=48.13776%2C8.40981&house_rules_group=pets_allowed&searchId=f4fd3c4e-7ba3-483a-b861-6c2e7c6a3adf&sort=RECOMMENDED&top_dp=2931&top_cur=EUR&userIntent=&selectedRoomType=220614654&selectedRatePlan=8ae9ebe2-c648-4e9f-ac55-82ac0c0c9ae2&expediaPropertyId=27125987&containsVideo=false
+  ~ Name aus dem Inserat: Geräumiges 4* Cocooning Chalet (Osenbach)
+  ~ Anreisedatum
+anna: 2027-06-05
+anna: 2027-06-19
+anna: 10
+  ~ 'Geräumiges 4* Cocooning Chalet (Osenbach)' hinzufügen?
+  ~ 2027-06-05 bis 2027-06-19, Gäste: 10
+anna: ja
+  = ✅ Unterkunft hinzugefügt: Geräumiges 4* Cocooning Chalet (Osenbach).
+anna: übersicht
+  ~ Geräumiges 4* Cocooning Chalet (Osenbach)
+  ~ fewo-direkt.de
+  ~ Gäste: 10
+@known fewo-direkt (Vrbo) gives no price to a plain request; specs 011/015 work on it
+  ~ Preis pro Nacht: 3

@@ -1,0 +1,51 @@
+# Title: Typos, wrong dates, impossible guest counts, cancelling, bare commands (direct chat)
+
+anna: add
+  ~ Send me the link
+anna: das ist kein link
+  ~ does not look like a valid link
+anna: cancel
+  = ↩️ Cancelled.
+anna: add https://www.casamundo.de/rental/950127ede8c77b30 07.08.2027 21.08.2027 8
+  ~ date format
+anna: add https://www.casamundo.de/rental/950127ede8c77b30 2027-08-21 2027-08-07 8
+  ~ check-out date must be after the check-in date
+anna: add https://www.casamundo.de/rental/950127ede8c77b30 2027-08-07 2027-08-21 40
+  ~ between 1 and 30
+anna: add https://www.casamundo.de/rental/950127ede8c77b30 2027-08-07 2027-08-21 acht
+  ~ between 1 and 30
+anna: add https://www.casamundo.de/rental/950127ede8c77b30 2027-08-07
+  ~ date format
+# Step by step, with every mistake on the way.
+anna: add https://www.casamundo.de/rental/950127ede8c77b30
+  ~ Check-in date
+anna: next saturday
+  ~ date format
+anna: 2027-08-07
+  ~ Check-out date
+anna: 2027-08-01
+  ~ must be after the check-in date
+anna: 2027-08-21
+  ~ How many guests?
+anna: 0
+  ~ between 1 and 30
+anna: eight
+  ~ between 1 and 30
+anna: 8
+  ~ Add 'Familienorientiertes Chalet mit Garten'?
+anna: maybe
+  ~ Please reply with yes, no or cancel
+anna: no
+  = ↩️ Cancelled.
+@db listings 0
+# Command words on their own get their usage line.
+anna: remove
+  ~ Usage: remove <name>
+anna: history
+  ~ Usage: history <name>
+anna: add website
+  ~ Usage: add website <domain>
+anna: frobnicate the widgets
+  ~ I don't know that command
+anna: overview
+  ~ No rentals are being watched yet

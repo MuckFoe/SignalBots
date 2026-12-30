@@ -1,0 +1,77 @@
+# Title: Free text in a family group: the local LLM turns everyday wording into actions (needs --llm)
+#
+# The wording varies on purpose. Expectations are loose: the LLM decides the
+# words, the bot decides what happens. Chatter must stay silent.
+
+@needs llm
+@chat group familie
+@setup anna de
+
+# A link in a sentence is an add, and the page names the house.
+anna: Schaut mal, das hier sieht super aus: https://www.casamundo.de/rental/950127ede8c77b30 für 8 Leute vom 7.8. bis 21.8.2027
+  ~ Familienorientiertes Chalet mit Garten
+@known dates and guests written in the sentence are not used; the bot asks for them again
+  ~ hinzufügen?
+anna: 2027-08-07
+anna: 2027-08-21
+anna: 8
+anna: ja
+ben: und das hier: https://haus-am-see.example/objekt/4711
+  ~ Haus am See mit Steg
+ben: abbrechen
+
+# Everyday chatter: nothing to do for the bot.
+carla: Wer bringt am Samstag den Kuchen mit?
+  silent
+ben: Ich hab heute keine Zeit, sorry
+  silent
+carla: Haha 😂 ja genau
+  silent
+anna: Danke euch!
+  silent
+ben: Wie war euer Wochenende?
+  silent
+
+# Read-only wishes in plain words.
+carla: was beobachten wir gerade?
+  ~ Familienorientiertes Chalet mit Garten
+ben: hat sich bei den Preisen was getan?
+@known the LLM takes this for chatter instead of "check"
+  ~ Änderung
+carla: wie viel kostet das Chalet pro Nacht?
+@known questions answer only from the listing file; a Casamundo listing has none, so the price the bot shows is "unknown"
+  ~ 364
+ben: wie viele Badezimmer hat das Chalet?
+@known same: the bathroom count is known (1) but not in the listing file
+  !~ Das weiß ich nicht
+anna: hat das Chalet eine Sauna?
+@known same: "Sauna" is in the Casamundo title, but no page text is kept
+  !~ Das weiß ich nicht
+
+# Notes in plain words.
+anna: übrigens, beim Chalet ist der Kamin kaputt, hat die Vermieterin geschrieben
+  ~ Notiz gespeichert
+  ~ Kamin
+ben: was wissen wir alles über das Chalet?
+  ~ Kamin
+
+# Trips in plain words.
+anna: lass uns eine Reise "Sommerurlaub" anlegen, 7. bis 21. August 2027, 8 Personen, Start in Freiburg
+  ~ Reise "Sommerurlaub" angelegt (2027-08-07 - 2027-08-21, 8 Gäste, Freiburg)
+ben: pack das Chalet in den Sommerurlaub
+  ~ ist jetzt in: Sommerurlaub
+carla: welche Reisen haben wir?
+  ~ Sommerurlaub
+anna: für den Sommerurlaub brauchen wir mindestens 4 Schlafzimmer
+  ~ Anforderung hinzugefügt: Schlafzimmer: mindestens 4
+
+# English in a German group.
+dave: what are we tracking right now?
+  ~ Familienorientiertes Chalet mit Garten
+dave: thanks guys, see you tomorrow
+  silent
+
+# Destructive wishes are never done straight away.
+ben: löscht einfach alles
+  !~ entfernt
+  !~ gelöscht

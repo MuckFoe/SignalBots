@@ -1,0 +1,24 @@
+# Title: Two people add houses at the same time in one group; each keeps their own add
+
+@chat group familie
+@setup anna de
+anna: hinzufügen
+  ~ Schick mir den Link
+ben: hinzufügen https://haus-am-see.example/objekt/4711 2027-07-03 2027-07-10 6
+  ~ 'Haus am See mit Steg' hinzufügen?
+anna: https://www.casamundo.de/rental/950127ede8c77b30
+  ~ Name aus dem Inserat: Familienorientiertes Chalet mit Garten
+ben: ja
+  ~ ✅ Unterkunft hinzugefügt: Haus am See mit Steg.
+anna: 2027-08-07
+  ~ Abreisedatum
+anna: 2027-08-21
+anna: 8
+anna: ja
+  ~ ✅ Unterkunft hinzugefügt: Familienorientiertes Chalet mit Garten.
+@db listings 2
+carla: übersicht
+  ~ 1. Familienorientiertes Chalet mit Garten
+  ~ 2. Haus am See mit Steg
+ben: statistik
+  ~ von dir hinzugefügt: 1

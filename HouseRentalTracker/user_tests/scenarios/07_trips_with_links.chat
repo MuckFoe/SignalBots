@@ -1,0 +1,83 @@
+# Title: Trips: create, add a house by link for a trip, the trip's dates win, move and list (group, German)
+#
+# The family plans two trips. Houses get added with just a link "für <Trip>",
+# and the trip's own dates and guests are what the bot checks.
+
+@chat group familie
+@setup anna de
+anna: trip neu Sommer 2027 7.-21.8.2027 8 Gäste ab Freiburg
+  ~ Sommer 2027
+anna: neue Reise Herbst
+  ~ Herbst
+anna: trips
+  ~ Sommer 2027
+  ~ Herbst
+anna: hinzufügen für Sommer 2027 https://www.casamundo.de/rental/950127ede8c77b30
+  ~ Name aus dem Inserat: Familienorientiertes Chalet mit Garten
+anna: 2027-08-07
+anna: 2027-08-21
+anna: 8
+anna: ja
+  ~ ✅ Unterkunft hinzugefügt: Familienorientiertes Chalet mit Garten. In Reise: Sommer 2027.
+  ~ Anforderungen von "Sommer 2027"
+ben: hinzufügen https://haus-am-see.example/objekt/4711 2027-07-03 2027-07-10 6
+  ~ 'Haus am See mit Steg' hinzufügen?
+ben: ja
+  ~ ✅ Unterkunft hinzugefügt: Haus am See mit Steg.
+# No trip named: the bot asks which trip the new house is for.
+  ~ Für welche Reise ist das? Reisen: Sommer 2027, Herbst.
+ben: trip zuordnen 2 Herbst
+  = Unterkunft "Haus am See mit Steg" ist jetzt in: Herbst.
+anna: liste Sommer 2027
+  ~ Familienorientiertes Chalet mit Garten
+  !~ Haus am See mit Steg
+anna: liste Herbst
+  ~ Haus am See mit Steg
+anna: trip verschieben 2 Herbst nach Sommer 2027
+  ~ von Reise "Herbst" nach "Sommer 2027" verschoben
+# The house sleeps 6, the summer trip is for 8.
+  ~ ✗ mindestens 8 Gäste — 6 (Inserat)
+anna: liste Sommer 2027
+  ~ Familienorientiertes Chalet mit Garten
+  ~ Haus am See mit Steg
+anna: übersicht
+  ~ 🧳 Sommer 2027 (2027-08-07 – 2027-08-21)
+  ~ 🧳 Herbst (noch ohne Datum)
+  ~ Anforderungen: 1 nicht erfüllt: mindestens 8 Gäste
+anna: trip Herbst datum 2.10.-16.10.2027
+  = Reise "Herbst" geändert (2027-10-02 - 2027-10-16).
+anna: trip Herbst gäste 4
+  ~ 4 Gäste
+anna: einstellungen Herbst
+  ~ - Gäste: 4
+  ~ - Zeit: 2027-10-02 – 2027-10-16
+anna: trip Herbst umbenennen Herbstferien
+  ~ Reise "Herbstferien" geändert
+anna: trip löschen Herbstferien
+  ~ Reise "Herbstferien" löschen?
+anna: ja
+  = Reise "Herbstferien" gelöscht.
+anna: trips
+  !~ Herbstferien
+  ~ Sommer 2027: 2027-08-07 - 2027-08-21, 8 Gäste, Start Freiburg, 2 Unterkunft/Unterkünfte
+# The first scheduled check reads every house at the trip's dates and guests.
+@scheduled-check
+# Searching for 8 does not make a house for 6 sleep 8.
+  push !~ erfüllt jetzt "mindestens 8 Gäste"
+@site casamundo price 410
+@scheduled-check
+  push ~ Sommer 2027
+  push ~ Preis pro Nacht: 410,00 €
+
+# A change before the first scheduled check of a trip house.
+anna: trip entfernen 2 Sommer 2027
+  ~ Haus am See mit Steg
+anna: trip neu Ostern 27.3.-3.4.2027 4 Gäste
+  ~ Reise "Ostern" angelegt (2027-03-27 - 2027-04-03, 4 Gäste)
+anna: trip zuordnen 2 Ostern
+  ~ ist jetzt in: Ostern
+  ~ ✓ mindestens 4 Gäste — 6 (Inserat)
+@site haus-am-see price 150
+@scheduled-check
+@known open question: a house's first check for a trip's dates only sets the baseline, so a price change before it is never announced
+  push ~ 150,00 €

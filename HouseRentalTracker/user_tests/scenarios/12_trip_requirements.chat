@@ -1,0 +1,55 @@
+# Title: Trip requirements: sauna, bedrooms, price; met, not met, unknown (direct chat, English)
+
+anna: trip new Skiing 2027-02-13 - 2027-02-20 6 guests from Stuttgart
+  ~ Skiing
+anna: add for Skiing https://haus-am-see.example/objekt/4711
+  ~ Name from the listing: Haus am See mit Steg
+anna: 2027-02-13
+anna: 2027-02-20
+anna: 6
+anna: yes
+  ~ ✅ Rental added: Haus am See mit Steg.
+anna: add for Skiing https://www.casamundo.de/rental/950127ede8c77b30 2027-02-13 2027-02-20 6
+anna: yes
+  ~ ✅ Rental added: Familienorientiertes Chalet mit Garten.
+anna: trip skiing need bedrooms: at least 4
+  ~ requirement added: bedrooms: at least 4
+  ~ ✓ bedrooms: at least 4 — 4 (listing page)
+  ~ ? bedrooms: at least 4 — unknown
+anna: trip skiing need sauna
+  ~ requirement added: sauna: yes
+# Without the LLM a yes/no need stays unknown; the page text says "Sauna" (see the --llm scenario).
+  ~ ? sauna: yes — unknown
+anna: trip skiing need price per night: under 250 €
+  ~ requirement added: price per night: under 250 €
+# Prices count only once they were read for the trip's own dates and guests: at the next check.
+  ~ ? price per night: under 250 € — unknown
+@scheduled-check
+anna: check skiing
+  ~ ✓ price per night: under 250 € — 180 €
+  ~ ✗ price per night: under 250 € — 364 €
+@site haus-am-see price 300
+@scheduled-check
+  push ~ Haus am See mit Steg
+  push ~ price per night: under 250 €
+anna: settings skiing
+  ~ - Guests: 6
+  ~ - Start address: Stuttgart
+  ~   - bedrooms: at least 4
+  ~   - sauna: yes
+  ~   - price per night: under 250 €
+anna: check skiing
+  ~ Requirements check for "Skiing"
+  ~ House 2 "Haus am See mit Steg"
+  ~ House 1 "Familienorientiertes Chalet mit Garten"
+anna: list skiing
+  ~ 🧳 Skiing (2027-02-13 – 2027-02-20)
+  ~ requirements: 2 met
+anna: trip skiing drop sauna
+  ~ requirement "sauna" removed
+anna: settings skiing
+  !~ sauna
+anna: trip skiing drop jacuzzi
+  ~ jacuzzi
+anna: trip nowhere need sauna
+  ~ so I changed nothing. Known: Skiing.

@@ -1,0 +1,31 @@
+# Title: Notes about a house, what the bot knows about it, and removing a note (group, German and English)
+
+@chat group familie
+@setup anna de
+anna: hinzufügen https://haus-am-see.example/objekt/4711 2027-07-03 2027-07-10 6
+anna: ja
+anna: Notiz Haus 1: Kamin ist kaputt
+  ~ Notiz gespeichert
+  ~ Kamin ist kaputt
+@known the note's internal key shows in the reply
+  !~ note:
+ben: note for house 1: the owner answers fast on WhatsApp
+  ~ the owner answers fast on WhatsApp
+anna: was weißt du über Haus 1?
+  ~ Das weiß ich zu diesem Inserat
+  ~ bedrooms: 4 (Inserat
+  ~ location: Titisee-Neustadt
+  ~ Kamin ist kaputt (Gruppennotiz
+  ~ the owner answers fast on WhatsApp
+@known German grammar: "von ein Gruppenmitglied" should be "von einem Gruppenmitglied"
+  !~ von ein Gruppenmitglied
+anna: lösche die Notiz Kamin für Haus 1
+  ~ Notiz entfernt
+anna: was weißt du über Haus 1?
+  !~ Kamin ist kaputt
+  ~ the owner answers fast on WhatsApp
+# There is only one house: "Haus 7" does not exist.
+anna: Notiz Haus 7: gibt es nicht
+@known a note for a house number that does not exist is offered for house 1 instead
+  !~ Haus am See mit Steg
+anna: nein

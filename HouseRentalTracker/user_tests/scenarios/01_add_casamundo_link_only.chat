@@ -1,0 +1,30 @@
+# Title: Add the Casamundo chalet with nothing but the link (direct chat, English)
+#
+# The sample listing from casamundo.de, pasted with all its search parameters.
+# The bot names it from the listing, so nobody types a name.
+
+anna: add https://www.casamundo.de/rental/950127ede8c77b30?properties[]=pets_allowed&duration=14&location=56a734605eeb5&arrival=2027-08-07&dateRange=2027-08-01~2027-08-31&persons=8&adults=8&pets=1&bounds=48.11946%2C5.79215%3B47.02812%2C7.26432&sd=5460ae8a69f67&id=950127ede8c77b30&maxPricePerNight=431EUR&pricetype=totalPrice&dp=0&clickId=K2821N7VS8N3RBP5&sT=withDates&pCon=5228.13%7CEUR%7C2027-08-07%7C14%7C8%7C1798473142%7C0%7C0%7C1798427123%7C8%7C0%7C1%7C95%7C4366.49%7C0%7Ccasamundo_de%7Cfull%7C0%7Crefund&prodName=JM&prodSource=Search&searchId=2044206ec0fe4e4a&screen=search&priceRate=refund
+  ~ Name from the listing: Familienorientiertes Chalet mit Garten
+  ~ Check-in date
+  !~ Which name should I save
+anna: 2027-08-07
+  ~ Check-out date
+anna: 2027-08-21
+  ~ How many guests?
+anna: 8
+  ~ Add 'Familienorientiertes Chalet mit Garten'?
+  ~ https://www.casamundo.de/rental/950127ede8c77b30
+  ~ 2027-08-07 to 2027-08-21, 8 guest(s)
+  ~ HomeToGo family
+anna: yes
+  = ✅ Rental added: Familienorientiertes Chalet mit Garten.
+@db listings 1
+anna: overview
+  ~ Familienorientiertes Chalet mit Garten
+  ~ stay: 2027-08-07 to 2027-08-21 · nights: 14 · guests: 8
+  ~ availability: free
+  ~ price per night: €364,00
+  ~ total price: €5.085,97
+  ~ cleaning fee: €294,00
+@known the location line shows the page title when the site gives no place
+  !~ location: Familienorientiertes Chalet

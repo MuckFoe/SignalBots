@@ -74,7 +74,7 @@ def _from_json_ld(page_html: str) -> dict[str, str]:
             if (n := _num(value)) and key not in facts:
                 facts[key] = n
         occupancy = item.get("occupancy")
-        guests = occupancy.get("value") if isinstance(occupancy, dict) else None
+        guests = (occupancy.get("maxValue") or occupancy.get("value")) if isinstance(occupancy, dict) else None
         if (n := _num(guests)) and "max_guests" not in facts:
             facts["max_guests"] = n
     return facts

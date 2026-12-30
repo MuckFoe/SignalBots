@@ -93,6 +93,10 @@ sees a listing change.
 - **FR10** WHEN a member answers an *unknown* requirement for a house ("house 3
   has a sauna") THE SYSTEM SHALL store the answer as a group note on that
   listing (spec 012) and decide the requirement from it from then on.
+  A note that says how many people the house takes, with exactly one number
+  next to a guest word ("max. 8 Gäste", "Platz für 8 Personen", "sleeps 8",
+  "up to 8 guests"), is stored as `max_guests` and decides the guest
+  requirement (built 2026-12-30).
 
 **When it is checked**
 
@@ -226,7 +230,9 @@ from the page.
 
 **FR10** Given "sauna" is *unknown* for house 2, when someone writes "Haus 2
 hat eine Sauna", then house 2 gets a group note that it has a sauna and
-"sauna" is *met* for house 2 from then on.
+"sauna" is *met* for house 2 from then on. Given a trip for 10 and a house
+whose capacity is unknown, "note for house 1: sleeps 8" makes "at least 10
+guests" *not met* (8, group note).
 
 **FR11** Given "Skiing" has "sauna: yes" and "bedrooms ≥ 5", when someone adds a
 listing for skiing whose page lists a sauna and 4 bedrooms, then the house is
