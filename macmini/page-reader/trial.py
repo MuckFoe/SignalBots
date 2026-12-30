@@ -3,7 +3,8 @@
     python trial.py stays.csv [output folder]
 
 Reads every stay once through the page reader on this machine: at random times between 07:00 and
-23:00, at least 5 minutes apart, spread over what is left of the day. Stops at the first refusal.
+23:00, at least TRIAL_MIN_GAP_MINUTES apart (default 5), spread over what is left of the day; loads that
+don't fit go on the next day. Stops at the first refusal.
 stays.csv has one stay per line: link,check-in (YYYY-MM-DD),nights,guests. Lines with # are skipped.
 Writes results.csv and one text file per stay to a new folder (default: ~/page-reader-trial).
 """
@@ -26,7 +27,7 @@ from zoneinfo import ZoneInfo
 
 ZONE = ZoneInfo("Europe/Berlin")
 FIRST_HOUR, LAST_HOUR = 7, 23
-MIN_GAP = 5 * 60
+MIN_GAP = int(os.getenv("TRIAL_MIN_GAP_MINUTES", "") or 5) * 60
 # Wordings known so far. A page without them is saved anyway: that is how we learn the others.
 WORDINGS = ["Deine Daten sind verfügbar", "kein Check-in möglich", "Mindestaufenthalt"]
 COLUMNS = ["number", "time", "url", "check_in", "nights", "guests", "outcome", "refused_requests", "matched", "seconds"]
