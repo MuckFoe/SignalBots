@@ -3,20 +3,55 @@
 ## Where it stands (2026-12-31)
 
 - Tasks 1 and 2 are done. **Task 3 (the trial) is done: go** (see "Trial result"
-  below). Tasks 4–20 are not started.
+  below). Tasks 4–20: see "What is left".
 - fewo-direkt reading is live on `main` through spec 015 (page reading in
   tiers): the spec 007 watcher reads both watched rentals with the page reader
   on the Mac mini. Spec 015 tasks 10 and 11 wait for this spec's stays table.
 - The festival bot (spec 010) is on the branch `feature/festival-bot`, pushed,
   not deployed.
 
-## Pick up here
+## What is left (2026-12-31)
 
-1. Look for a **booked** wording (FR8 needs it) and a minimum-stay wording: the
-   trial found neither. "kein Check-in möglich" may mean booked or "no arrival
-   that day"; a stay with an allowed arrival day inside a booked week would tell.
-2. Wave 4 (tasks 4–7). Task 6 can use `HouseRentalTracker/testdata/fewo_direkt/`
-   (`free.txt`, `no_check_in.txt`) instead of a new `fixtures/` folder.
+tasks.md was written before spec 015 and the spec 007 watcher read fewo-direkt.
+Since then some tasks are partly done, and the trial changed the pace.
+
+**Questions for the user (no answer yet):**
+
+- **Pace.** The spec's "Gentle" rule (100 loads a day, at least 5 minutes apart)
+  is refused by fewo-direkt. Twelve loads an hour got 429s, and one an hour worked.
+  Spec 015 caps an ordinary load at one per site an hour, 07:00–23:00, so about
+  17 a day, plus at most 6 last-resort loads. That changes how long a full check takes:
+  October, 7 nights, both rentals = 48 stays, about 3 days. The third quarter
+  with 7 and 14 nights, both rentals = about 330 stays, about 3 weeks. Decide:
+  accept the slow full check, limit how long a period may be, or check fewer
+  arrival days (e.g. only the house's arrival weekday). FR7, "Gentle" and task
+  10 change with the answer.
+- **Booked wording.** FR8 ("probably booked") needs one, and the trial found none.
+  "kein Check-in möglich" may mean booked, or only "no arrival that day". A
+  minimum-stay wording is missing too. Find them with a few loads on other
+  dates (within the reader's caps) before task 6 is finished.
+- **`RENTAL_OPERATOR_NUMBER`** is not set on the server, so pause alerts (spec
+  015 FR11) only go to the log. The user names the number.
+
+**Tasks, with what already exists:**
+
+| Task | State |
+|---|---|
+| 4 period rules, stays | open, no overlap — **started 2026-12-31** |
+| 5 tables, storage | open. Spec 015's `reads` table replaces the planned `page_loads`; `page_answers` holds answers per stay and may become or feed `stays` |
+| 6 fewo-direkt adapter | mostly done: `browser_sites.FewoDirekt` (dated link, free/not free, price, facts) with `testdata/fewo_direkt/`. Open: booked and minimum-stay texts, the "price in other offers" check |
+| 7 LLM any schema | open |
+| 8 free text by LLM | open, after 4 and 7 |
+| 9 any site for one stay | partly: fewo-direkt goes through `browser_sites`; HomeToGo `check_stay` and the FR18 registry flag still open |
+| 10 next stay, pace | partly: `browser_sites.next_stay` and spec 015's caps. Open: rough watches, never-answered first, the pace question above |
+| 11 move stored rentals | partly: the watcher reads them already; the adapter id is still `hometogo` with "Could not detect rental id" from the nightly run |
+| 12–18 | open |
+| 19 specs, changelog | open; also spec 015 tasks 10–12 |
+| 20 deploy | `PAGE_READER_URL`/`TOKEN` are already in the server's `.env` |
+
+Spec 015 tasks 10 and 11 wait for this spec's stays (task 5 and 10).
+Task 6 uses `HouseRentalTracker/testdata/fewo_direkt/` instead of a new
+`fixtures/` folder.
 
 ## Trial result (runs 1–4, 2026-12-29 and 2026-12-30)
 
