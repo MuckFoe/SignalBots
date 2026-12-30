@@ -1,7 +1,7 @@
 # Page reader (Mac mini)
 
 Opens a fewo-direkt page in a normal, visible Chrome and returns its text to the
-rental bot (spec 011). It does not hide what it is: if the site refuses or shows
+rental bot (specs 011, 015). It does not hide what it is: if the site refuses or shows
 a bot check, it reports that and stops.
 
 A Chrome window opens for a few seconds on each load. That is expected.
@@ -42,6 +42,23 @@ A Chrome window opens for a few seconds on each load. That is expected.
    ```
 
    It answers `{"status": "ok"}`. The log is `~/Library/Logs/page-reader.log`.
+
+### Tier 3: the last-resort browser (spec 015)
+
+The bot asks for `"browser": "last_resort"` only when a site has refused the
+ordinary browser. That load goes through [Patchright](https://github.com/Kaliiiiiiiiii-Vinyzu/patchright-python)
+instead of Playwright. It opens the same installed Chrome, visible, with its own
+user agent, `de-DE`, a fresh profile and optional cookies declined. No proxy, no
+account, no CAPTCHA solving.
+
+`patchright` is in `requirements.txt`, so step 3 installs it. On a reader that
+is already set up, copy the new files over (step 2), then on the Mac mini:
+
+```bash
+cd ~/page-reader && ~/.local/bin/uv pip install --python .venv/bin/python -r requirements.txt && launchctl kickstart -k gui/$(id -u)/local.page-reader
+```
+
+No `patchright install` is needed: it uses Google Chrome from *Applications*.
 
 The reader only answers on the Mac mini itself for now. That is enough for the
 trial. For the bot, `PAGE_READER_HOST` in the plist becomes the mini's address in

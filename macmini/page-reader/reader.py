@@ -1,12 +1,22 @@
-"""Page reader: opens one fewo-direkt page in a visible Chrome and returns its text (spec 011).
+"""Page reader: opens one fewo-direkt page in a visible Chrome and returns its text (specs 011, 015).
 
 Runs on the Mac mini in the logged-in desktop session. The rental bot asks for a page and works
 out what the text means; nothing is interpreted here. Chrome is used as it is: its own user agent,
 no disguise. If the site refuses, the answer is "refused" and nothing is tried again.
 
-    POST /read     {"url": ..., "wait_for": [texts], "timeout": seconds}   Authorization: Bearer <token>
+The bot names the browser (spec 015): "ordinary" (default) drives Chrome through Playwright,
+"last_resort" through Patchright. Both open the installed Chrome the same way and run the same page
+logic; only the opener differs. No proxy, no account, no CAPTCHA solving.
+
+    POST /read     {"url": ..., "wait_for": [texts], "timeout": seconds, "browser": "ordinary" | "last_resort"}
+                   Authorization: Bearer <token>
                    -> {"outcome": "ok" | "refused" | "error", "refused_requests", "text", "seconds"}
+                   -> 429 {"error": "cap", "next_at": "<ISO>"} when the load would break a cap; nothing opens
     GET  /health   -> {"status": "ok"}
+
+Caps (spec 015 FR7, FR8), a second guard behind the bot's own: per site (host of the URL), one
+ordinary load per hour; at most 6 last-resort loads per Berlin day, 2 hours apart. Every load is
+written to the ledger ~/page-reader/loads.json before it starts, so the caps hold across restarts.
 
 Settings: PAGE_READER_TOKEN_FILE (default: "token" beside this file), PAGE_READER_HOST (default
 127.0.0.1), PAGE_READER_PORT (default 8765).
@@ -19,12 +29,15 @@ import json
 import logging
 import os
 import re
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 logger = logging.getLogger("page-reader")
 
@@ -121,15 +134,35 @@ class ChromePage:
 
 
 @contextmanager
-def open_chrome():
-    from playwright.sync_api import sync_playwright
-
+def _open(sync_playwright):
     with sync_playwright() as playwright:
+        # The installed Chrome, visible, with its own user agent.
         browser = playwright.chromium.launch(channel="chrome", headless=False)
         try:
             yield ChromePage(browser.new_context(locale="de-DE").new_page())  # a new context is a fresh profile
         finally:
             browser.close()
+
+
+@contextmanager
+def open_chrome():
+    """Tier 2, the ordinary browser."""
+    from playwright.sync_api import sync_playwright
+
+    with _open(sync_playwright) as page:
+        yield page
+
+
+@contextmanager
+def open_patchright():
+    """Tier 3, the last-resort browser (spec 015). Imported only when used."""
+    from patchright.sync_api import sync_playwright
+
+    with _open(sync_playwright) as page:
+        yield page
+
+
+BROWSERS = ("ordinary", "last_resort")
 
 
 def _load(page, url: str, wait_for: list[str], timeout: float) -> tuple[str, str]:
@@ -178,7 +211,83 @@ def read_page(opener, url: str, wait_for: list[str], timeout: float) -> dict:
     return {"outcome": outcome, "refused_requests": refused, "text": text, "seconds": seconds}
 
 
-def _parse(raw: bytes) -> tuple[str, list[str], float] | None:
+BERLIN = ZoneInfo("Europe/Berlin")
+LEDGER_PATH = Path.home() / "page-reader" / "loads.json"
+KEEP = timedelta(days=2)
+ORDINARY_GAP = timedelta(hours=1)        # FR7
+LAST_RESORT_GAP = timedelta(hours=2)     # FR8
+LAST_RESORT_PER_DAY = 6                  # FR8
+
+
+class LedgerError(Exception):
+    """The ledger can't be read or written. Then nothing is opened: the caps are hard limits."""
+
+
+def read_ledger(path: Path) -> dict:
+    """site -> list of {"at": ISO, "browser"}. A missing file is an empty ledger."""
+    try:
+        data = json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        raise LedgerError(f"ledger {path} unreadable: {exc}") from exc
+    try:
+        return {site: [{"at": datetime.fromisoformat(e["at"]), "browser": e["browser"]} for e in entries]
+                for site, entries in data.items()}
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise LedgerError(f"ledger {path} malformed: {exc}") from exc
+
+
+def write_ledger(path: Path, ledger: dict) -> None:
+    """Temp file beside it, then rename: a crash leaves the old ledger or the new one, never half."""
+    data = {site: [{"at": e["at"].isoformat(), "browser": e["browser"]} for e in entries]
+            for site, entries in ledger.items() if entries}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp = tempfile.mkstemp(dir=path.parent, prefix=".loads-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as file:
+                json.dump(data, file, indent=1)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temp, path)
+        except BaseException:
+            os.unlink(temp)
+            raise
+    except OSError as exc:
+        raise LedgerError(f"ledger {path} not written: {exc}") from exc
+
+
+def cap_next_at(entries: list[dict], browser: str, now: datetime) -> datetime | None:
+    """None if a load with this browser may start now, else the earliest time it may (FR7, FR8)."""
+    times = [e["at"] for e in entries if e["browser"] == browser]
+    if not times:
+        return None
+    last = max(times)
+    if browser == "ordinary":
+        allowed = last + ORDINARY_GAP
+        return allowed if now < allowed else None
+    allowed = last + LAST_RESORT_GAP
+    today = now.astimezone(BERLIN).date()
+    if sum(t.astimezone(BERLIN).date() == today for t in times) >= LAST_RESORT_PER_DAY:
+        tomorrow = datetime.combine(today + timedelta(days=1), datetime.min.time(), BERLIN)
+        allowed = max(allowed, tomorrow)
+    return allowed if now < allowed else None
+
+
+def claim_load(path: Path, site: str, browser: str, now: datetime) -> datetime | None:
+    """Writes the load to the ledger and returns None, or returns next_at and writes nothing."""
+    ledger = read_ledger(path)
+    ledger = {s: [e for e in entries if e["at"] > now - KEEP] for s, entries in ledger.items()}
+    next_at = cap_next_at(ledger.get(site, []), browser, now)
+    if next_at is None:
+        ledger.setdefault(site, []).append({"at": now, "browser": browser})
+        write_ledger(path, ledger)
+    return next_at
+
+
+def _parse(raw: bytes) -> tuple[str, str, list[str], float] | None:
+    """(browser, url, wait_for, timeout), or None for a bad request."""
     try:
         body = json.loads(raw)
     except ValueError:
@@ -190,10 +299,16 @@ def _parse(raw: bytes) -> tuple[str, list[str], float] | None:
         return None
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 1 <= timeout <= 60:
         return None
-    return body["url"], wait_for, float(timeout)
+    browser = body.get("browser", "ordinary")
+    if not isinstance(browser, str) or browser not in BROWSERS:
+        return None
+    return browser, body["url"], wait_for, float(timeout)
 
 
-def make_server(host: str, port: int, token: str, opener=open_chrome) -> ThreadingHTTPServer:
+def make_server(host: str, port: int, token: str, opener=open_chrome,
+                last_resort_opener=open_patchright, ledger_path: Path = LEDGER_PATH,
+                clock=lambda: datetime.now(BERLIN)) -> ThreadingHTTPServer:
+    openers = {"ordinary": opener, "last_resort": last_resort_opener}
     busy = threading.Lock()
     expected = f"Bearer {token}".encode()
 
@@ -230,10 +345,23 @@ def make_server(host: str, port: int, token: str, opener=open_chrome) -> Threadi
             wanted = _parse(raw)
             if wanted is None:
                 return self._reply(400, {"error": "bad request"})
+            browser, *wanted = wanted
             if not busy.acquire(blocking=False):
                 return self._reply(409, {"error": "busy"})
             try:
-                answer = read_page(opener, *wanted)
+                url = wanted[0]
+                site = urlsplit(url).hostname
+                now = clock().astimezone(BERLIN)
+                try:
+                    next_at = claim_load(Path(ledger_path), site, browser, now)
+                except LedgerError as exc:
+                    logger.error("%s; nothing opened", exc)
+                    return self._reply(503, {"error": "ledger"})
+                if next_at is not None:
+                    # The bot keeps the same caps, so this should not happen: if it does, it is a bug.
+                    logger.warning("Cap: %s load on %s refused, next at %s", browser, site, next_at.isoformat())
+                    return self._reply(429, {"error": "cap", "next_at": next_at.isoformat()})
+                answer = read_page(openers[browser], *wanted)
             finally:
                 busy.release()
             self._reply(200, answer)

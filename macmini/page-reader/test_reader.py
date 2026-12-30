@@ -2,15 +2,45 @@
 
 import http.client
 import json
+import sys
+import tempfile
 import threading
+import types
 import unittest
 from contextlib import contextmanager
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest import mock
+from zoneinfo import ZoneInfo
 
 import reader
 
 TOKEN = "test-token-0123456789abcdef"
 URL = "https://www.fewo-direkt.de/ferienwohnung-ferienhaus/p1?chkin=2027-10-02&chkout=2027-10-09&adults=10"
 FREE = "Deine Daten sind verfügbar"
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+def at(hour, minute=0, day=30):
+    return datetime(2026, 12, day, hour, minute, tzinfo=BERLIN)
+
+
+class Clock:
+    """Fixed time; each call moves on by `step`, so tests that don't care about caps never meet one."""
+
+    def __init__(self, now, step=timedelta(0)):
+        self.now, self.step = now, step
+
+    def __call__(self):
+        now = self.now
+        self.now += self.step
+        return now
+
+
+def temp_ledger(test):
+    folder = tempfile.TemporaryDirectory()
+    test.addCleanup(folder.cleanup)
+    return Path(folder.name) / "page-reader" / "loads.json"
 
 
 class FakePage:
@@ -173,7 +203,8 @@ class ServerTest(unittest.TestCase):
             self.started.set()
             self.go.wait(5)
         self.page = FakePage([FREE], on_open=slow)
-        self.server = reader.make_server("127.0.0.1", 0, TOKEN, opener(self.page))
+        self.server = reader.make_server("127.0.0.1", 0, TOKEN, opener(self.page), ledger_path=temp_ledger(self),
+                                         clock=Clock(at(8), step=timedelta(hours=3)))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def tearDown(self):
@@ -225,6 +256,257 @@ class ServerTest(unittest.TestCase):
         first.join(5)
         self.assertEqual(results, [200])
         self.assertEqual(self.call()[0], 200)  # free again
+
+
+class BrowserChoiceTest(unittest.TestCase):
+    """Spec 015 FR2, FR4: the bot names the browser; only the opener differs."""
+
+    def setUp(self):
+        self.calls = []
+
+        def counting(name):
+            @contextmanager
+            def open_browser():
+                self.calls.append(name)
+                yield FakePage([FREE])
+            return open_browser
+        self.server = reader.make_server("127.0.0.1", 0, TOKEN, counting("ordinary"), counting("last_resort"),
+                                         ledger_path=temp_ledger(self), clock=Clock(at(8), step=timedelta(hours=3)))
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def call(self, **extra):
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=5)
+        connection.request("POST", "/read", json.dumps({"url": URL, "wait_for": [FREE], "timeout": 10, **extra}),
+                           {"Authorization": f"Bearer {TOKEN}"})
+        response = connection.getresponse()
+        data = json.loads(response.read())
+        connection.close()
+        return response.status, data
+
+    def test_default_and_ordinary_use_the_ordinary_browser(self):
+        for extra in ({}, {"browser": "ordinary"}):
+            status, data = self.call(**extra)
+            self.assertEqual(status, 200)
+            self.assertEqual(set(data), {"outcome", "refused_requests", "text", "seconds"})
+        self.assertEqual(self.calls, ["ordinary", "ordinary"])
+
+    def test_last_resort_uses_the_last_resort_browser(self):
+        status, data = self.call(browser="last_resort")
+        self.assertEqual((status, data["outcome"]), (200, "ok"))
+        self.assertEqual(set(data), {"outcome", "refused_requests", "text", "seconds"})
+        self.assertEqual(self.calls, ["last_resort"])
+
+    def test_other_browsers_are_refused_and_nothing_opens(self):
+        for value in ("stealth", "", None, 1, ["last_resort"], "Last_Resort"):
+            self.assertEqual(self.call(browser=value)[0], 400, value)
+        self.assertEqual(self.calls, [])
+
+
+class CapLedgerTest(unittest.TestCase):
+    """Spec 015 FR7, FR8, NFR "Home connection": the reader's own cap ledger, a second guard."""
+
+    def setUp(self):
+        self.ledger = temp_ledger(self)
+        self.clock = Clock(at(10))
+        self.calls = []
+        self.servers = []
+
+    def start(self):
+        def counting(name):
+            @contextmanager
+            def open_browser():
+                self.calls.append(name)
+                yield FakePage([FREE])
+            return open_browser
+        server = reader.make_server("127.0.0.1", 0, TOKEN, counting("ordinary"), counting("last_resort"),
+                                    ledger_path=self.ledger, clock=self.clock)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.servers.append(server)
+        return server
+
+    def tearDown(self):
+        for server in self.servers:
+            server.shutdown()
+            server.server_close()
+
+    def call(self, when, browser="ordinary", url=URL, server=None):
+        self.clock.now = when
+        server = server or (self.servers[-1] if self.servers else self.start())
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+        connection.request("POST", "/read", json.dumps({"url": url, "wait_for": [FREE], "timeout": 10, "browser": browser}),
+                           {"Authorization": f"Bearer {TOKEN}"})
+        response = connection.getresponse()
+        data = json.loads(response.read())
+        connection.close()
+        return response.status, data
+
+    def assert_capped(self, answer, next_at=None):
+        status, data = answer
+        self.assertEqual((status, data["error"]), (429, "cap"), data)
+        if next_at is not None:
+            self.assertEqual(datetime.fromisoformat(data["next_at"]), next_at)
+
+    def test_fr7_one_ordinary_load_per_site_per_hour(self):
+        self.assertEqual(self.call(at(10))[0], 200)
+        self.assert_capped(self.call(at(10, 20)), next_at=at(11))
+        self.assertEqual(self.calls, ["ordinary"])  # nothing opened for the capped one
+        self.assertEqual(self.call(at(11))[0], 200)
+        self.assertEqual(self.calls, ["ordinary", "ordinary"])
+
+    def test_fr7_counts_per_site(self):
+        self.assertEqual(self.call(at(10))[0], 200)
+        self.assertEqual(self.call(at(10, 5), url="https://fewo-direkt.de/x")[0], 200)  # another host
+
+    def test_fr7_and_fr8_count_separately(self):
+        self.assertEqual(self.call(at(10))[0], 200)
+        self.assertEqual(self.call(at(10, 5), browser="last_resort")[0], 200)
+        self.assertEqual(self.calls, ["ordinary", "last_resort"])
+
+    def test_fr8_last_resort_two_hours_apart(self):
+        self.assertEqual(self.call(at(8), browser="last_resort")[0], 200)
+        self.assert_capped(self.call(at(9, 30), browser="last_resort"), next_at=at(10))
+        self.assertEqual(self.calls, ["last_resort"])
+        self.assertEqual(self.call(at(10), browser="last_resort")[0], 200)
+
+    def test_fr8_six_last_resort_loads_per_berlin_day(self):
+        for hour in (0, 2, 4, 6, 8, 10):
+            self.assertEqual(self.call(at(hour), browser="last_resort")[0], 200, hour)
+        self.assert_capped(self.call(at(20), browser="last_resort"), next_at=at(0, day=31))
+        self.assertEqual(len(self.calls), 6)
+        self.assertEqual(self.call(at(0, day=31), browser="last_resort")[0], 200)  # a new Berlin day
+
+    def test_berlin_day_not_utc_day(self):
+        for hour in (0, 2, 4, 6, 8, 10):
+            self.call(at(hour), browser="last_resort")
+        # 00:30 in Berlin on the 31st is still the 30th in UTC: a new day all the same.
+        self.assertEqual(self.call(at(0, 30, day=31).astimezone(ZoneInfo("UTC")), browser="last_resort")[0], 200)
+
+    def test_caps_hold_across_restarts(self):
+        self.start()
+        self.assertEqual(self.call(at(10))[0], 200)
+        self.servers[-1].shutdown()
+        self.servers.pop().server_close()
+        self.start()  # a new reader on the same file
+        self.assert_capped(self.call(at(10, 20)), next_at=at(11))
+        self.assertEqual(self.calls, ["ordinary"])
+
+    def test_entry_written_before_the_load(self):
+        seen = []
+
+        @contextmanager
+        def peek():
+            seen.append(json.loads(self.ledger.read_text()))
+            yield FakePage([FREE])
+        server = reader.make_server("127.0.0.1", 0, TOKEN, peek, ledger_path=self.ledger, clock=self.clock)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.servers.append(server)
+        self.call(at(10))
+        self.assertEqual(seen, [{"www.fewo-direkt.de": [{"at": at(10).isoformat(), "browser": "ordinary"}]}])
+
+    def test_failed_load_still_counts(self):
+        @contextmanager
+        def boom():
+            raise RuntimeError("chrome is gone")
+            yield
+        server = reader.make_server("127.0.0.1", 0, TOKEN, boom, ledger_path=self.ledger, clock=self.clock)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.servers.append(server)
+        self.assertEqual(self.call(at(10))[1]["outcome"], "error")
+        self.assert_capped(self.call(at(10, 30)), next_at=at(11))
+
+    def test_only_the_last_two_days_are_kept(self):
+        self.call(at(10, day=27))
+        self.call(at(10, day=30))
+        entries = json.loads(self.ledger.read_text())["www.fewo-direkt.de"]
+        self.assertEqual([entry["at"] for entry in entries], [at(10, day=30).isoformat()])
+
+    def test_written_atomically_without_leftovers(self):
+        self.call(at(10))
+        self.assertEqual(sorted(p.name for p in self.ledger.parent.iterdir()), ["loads.json"])
+        with mock.patch.object(reader.os, "replace", side_effect=OSError("disk full")):
+            self.call(at(12))
+        self.assertEqual(json.loads(self.ledger.read_text())["www.fewo-direkt.de"],
+                         [{"at": at(10).isoformat(), "browser": "ordinary"}])  # the old file is whole
+        self.assertEqual(sorted(p.name for p in self.ledger.parent.iterdir()), ["loads.json"])
+
+    def test_ledger_that_cannot_be_written_opens_nothing(self):
+        with mock.patch.object(reader.os, "replace", side_effect=OSError("disk full")):
+            status, _ = self.call(at(10))
+        self.assertEqual(status, 503)
+        self.assertEqual(self.calls, [])
+
+    def test_unreadable_ledger_opens_nothing(self):
+        self.ledger.parent.mkdir(parents=True)
+        self.ledger.write_text("{not json")
+        self.assertEqual(self.call(at(10))[0], 503)
+        self.assertEqual(self.calls, [])
+
+    def test_default_ledger_path(self):
+        self.assertEqual(reader.LEDGER_PATH, Path.home() / "page-reader" / "loads.json")
+
+
+class FakeLib:
+    """Stands in for playwright.sync_api / patchright.sync_api and records how the browser is launched."""
+
+    def __init__(self):
+        self.launched, self.contexts, self.closed = [], [], 0
+        lib = self
+
+        class Page:
+            url = URL
+
+            def on(self, event, handler):
+                pass
+
+        class Context:
+            def new_page(self):
+                return Page()
+
+        class Browser:
+            def new_context(self, **options):
+                lib.contexts.append(options)
+                return Context()
+
+            def close(self):
+                lib.closed += 1
+
+        class Chromium:
+            def launch(self, **options):
+                lib.launched.append(options)
+                return Browser()
+
+        @contextmanager
+        def sync_playwright():
+            yield types.SimpleNamespace(chromium=Chromium())
+        self.module = types.SimpleNamespace(sync_playwright=sync_playwright)
+
+
+class OpenerTest(unittest.TestCase):
+    def open_with(self, package, opener):
+        lib = FakeLib()
+        with mock.patch.dict(sys.modules, {package: types.ModuleType(package), f"{package}.sync_api": lib.module}):
+            for _ in range(2):
+                with opener() as page:
+                    self.assertIsInstance(page, reader.ChromePage)
+        return lib
+
+    def test_ordinary_opener_is_playwright_chrome(self):
+        lib = self.open_with("playwright", reader.open_chrome)
+        self.assertEqual(lib.launched, [{"channel": "chrome", "headless": False}] * 2)
+        self.assertEqual(lib.contexts, [{"locale": "de-DE"}] * 2)
+
+    def test_last_resort_opener_is_patchright_chrome(self):
+        lib = self.open_with("patchright", reader.open_patchright)
+        self.assertEqual(lib.launched, [{"channel": "chrome", "headless": False}] * 2)  # no proxy, nothing else
+        self.assertEqual(lib.contexts, [{"locale": "de-DE"}] * 2)  # no user agent; a new context each load
+        self.assertEqual(lib.closed, 2)
+
+    def test_patchright_is_imported_only_when_used(self):
+        self.assertNotIn("patchright", sys.modules)
 
 
 class TokenTest(unittest.TestCase):
