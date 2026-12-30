@@ -30,7 +30,7 @@ touches a live site or the live model.
 - [x] **4** — `[P]` Read periods and lengths by rules, list the stays
 - [ ] **5** — `[P]` Tables and storage functions
 - [ ] **6** — `[P]` fewo-direkt adapter
-- [ ] **7** — `[P]` LLM client takes any schema
+- [x] **7** — `[P]` LLM client takes any schema
 - [ ] **8** — `[P]` Read free text with the LLM
 - [ ] **9** — `[P]` Ask any site for one stay
 - [ ] **10** — `[P]` Pick the next stay and keep the pace

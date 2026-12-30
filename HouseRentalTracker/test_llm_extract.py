@@ -290,6 +290,41 @@ class LlmClientModeTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(client.MODES[client._mode], "json_schema")
 
+    # spec 011 task 7: schema, its name, timeout and reasoning are arguments
+    OTHER = {"type": "object", "properties": {"month_from": {"type": "integer"}},
+             "required": ["month_from"], "additionalProperties": False}
+
+    def test_other_schema_is_sent_in_all_three_modes(self):
+        client = llm_extract.LlmClient("http://llm/v1", "m", 5)
+        responses = [FakeResponse(501), FakeResponse(501), FakeResponse(200, "{}")]
+        with mock.patch("requests.post", side_effect=responses) as post:
+            client.complete(self.MESSAGES, schema=self.OTHER, name="period")
+        payloads = [call.kwargs["json"] for call in post.call_args_list]
+        self.assertEqual(payloads[0]["response_format"]["json_schema"],
+                         {"name": "period", "schema": self.OTHER, "strict": True})
+        self.assertEqual(payloads[1]["response_format"], {"type": "json_object"})
+        self.assertIn("JSON schema", payloads[1]["messages"][0]["content"])
+        self.assertIn("month_from", payloads[1]["messages"][0]["content"])
+        self.assertIn("month_from", payloads[2]["messages"][0]["content"])
+        self.assertNotIn("price_total", payloads[2]["messages"][0]["content"])
+
+    def test_timeout_and_reasoning_per_call(self):
+        client = llm_extract.LlmClient("http://llm/v1", "m", 5)
+        with mock.patch("requests.post", return_value=FakeResponse(200, "{}")) as post:
+            client.complete(self.MESSAGES, schema=self.OTHER, timeout=20, reasoning="none")
+        self.assertEqual(post.call_args.kwargs["timeout"], 20)
+        self.assertEqual(post.call_args.kwargs["json"]["reasoning_effort"], "none")
+
+    def test_defaults_keep_todays_request(self):
+        client = llm_extract.LlmClient("http://llm/v1", "m", 5)
+        with mock.patch("requests.post", return_value=FakeResponse(200, "{}")) as post:
+            client.complete(self.MESSAGES)
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(post.call_args.kwargs["timeout"], 5)
+        self.assertNotIn("reasoning_effort", payload)
+        self.assertEqual(payload["response_format"]["json_schema"]["name"], "rental")
+        self.assertIs(payload["response_format"]["json_schema"]["schema"], llm_extract.RESPONSE_SCHEMA)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -285,8 +285,11 @@ class LlmClient:
         self.timeout = timeout
         self._mode = 0
 
-    def _payload(self, messages: list[dict], mode: str, schema: dict | None = RESPONSE_SCHEMA) -> dict:
+    def _payload(self, messages: list[dict], mode: str, schema: dict | None = RESPONSE_SCHEMA,
+                 name: str = "rental", reasoning: str | None = None) -> dict:
         payload: dict = {"model": self.model, "messages": messages, "temperature": 0}
+        if reasoning is not None:
+            payload["reasoning_effort"] = reasoning  # e.g. "none": no thinking (spec 011)
         if schema is None:
             # free-form JSON: the prompt carries its own shape (intents, answers), not the extraction schema
             if mode != "plain":
@@ -295,12 +298,12 @@ class LlmClient:
         if mode == "json_schema":
             payload["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": "rental", "schema": schema, "strict": True},
+                "json_schema": {"name": name, "schema": schema, "strict": True},
             }
-        elif mode == "json_object":
-            payload["response_format"] = {"type": "json_object"}
         else:
-            # no response_format: the model only sees the schema if the prompt carries it
+            if mode == "json_object":
+                payload["response_format"] = {"type": "json_object"}
+            # without json_schema the model only sees the schema if the prompt carries it
             schema_note = (
                 "\n\nReply with ONLY the JSON object, no other text. JSON schema:\n"
                 + json.dumps(schema, ensure_ascii=False)
@@ -311,8 +314,10 @@ class LlmClient:
             ]
         return payload
 
-    def complete(self, messages: list[dict], schema: dict | None = RESPONSE_SCHEMA) -> str | None:
-        """schema=None asks for free-form JSON; the default is the page-extraction schema."""
+    def complete(self, messages: list[dict], schema: dict | None = RESPONSE_SCHEMA, name: str = "rental",
+                 timeout: float | None = None, reasoning: str | None = None) -> str | None:
+        """schema=None asks for free-form JSON; the default is the page-extraction schema. `name`,
+        `timeout` (default: the client's) and `reasoning` (e.g. "none") are per call (spec 011)."""
         import requests
 
         try:
@@ -320,8 +325,8 @@ class LlmClient:
                 mode = self.MODES[self._mode]
                 response = requests.post(
                     f"{self.base_url}/chat/completions",
-                    json=self._payload(messages, mode, schema),
-                    timeout=self.timeout,
+                    json=self._payload(messages, mode, schema, name, reasoning),
+                    timeout=self.timeout if timeout is None else timeout,
                 )
                 if response.status_code in self.UNSUPPORTED_STATUS and self._mode < len(self.MODES) - 1:
                     self._mode += 1
