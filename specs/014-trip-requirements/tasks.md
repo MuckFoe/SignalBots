@@ -44,7 +44,7 @@ patched `lookups` and patched `Poller.initial_scrape`.
 - [x] **19** — A group note answers an unknown requirement
 - [x] **21** — `[P]` Trip names: LLM fallback when the usual match fails
 - [x] **22** — `[P]` Remove a requirement by name or subject
-- [ ] **20** — Release: changelog, push, deploy, broadcast
+- [x] **20** — Release: changelog, push, deploy, broadcast
 
 ## Tasks
 
