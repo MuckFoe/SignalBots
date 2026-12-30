@@ -26,7 +26,7 @@ touches a live site or the live model.
 
 - [x] **1** — Page reader service
 - [x] **2** — Trial script and Mac mini setup
-- [ ] **3** — Run the one-day trial: go or no-go
+- [x] **3** — Run the one-day trial: go or no-go (go, 2026-12-30; see notes)
 - [ ] **4** — `[P]` Read periods and lengths by rules, list the stays
 - [ ] **5** — `[P]` Tables and storage functions
 - [ ] **6** — `[P]` fewo-direkt adapter
@@ -77,7 +77,7 @@ touches a live site or the live model.
 - **Depends on:** 2, and the operator's setup on the Mac mini
 - **Do:** 30 stays of the two watched rentals over one day, including dates that are likely booked. Three stays of one real HomeToGo rental through its API. Save one shortened page text per kind of answer.
 - **Acceptance:**
-  - **Go** needs at least 27 of 30 clear answers and no refusal.
+  - **Go** needs at least 27 of 30 clear answers and no refusal. (The user shortened the trial on 2026-12-30: every load clear and no refusal; 12 of 12 met it.)
   - Texts exist for free, no check-in, booked and minimum stay. *FR8* needs the booked one; if none turned up, look for it on other dates before going on.
   - The notes hold the counts, the wordings, the HomeToGo result and the decision. On no-go or a HomeToGo failure, the user decides how to go on.
 

@@ -1,30 +1,44 @@
 # 011 – Rental watch for a rough period: notes
 
-## Where it stands (2026-12-28, evening)
+## Where it stands (2026-12-31)
 
-- Spec and plan are approved by the user. Tasks 1 and 2 are done, **task 3 (the
-  trial) is waiting to run**, tasks 4–20 are not started.
-- The rental bot itself is unchanged. Nothing is deployed.
-- On the branch `feature/rental-rough-period`, not on `main`: this folder, `macmini/page-reader/`, one row in
-  `specs/README.md`. The six `sdd-*` skills in `.claude/skills/` are untracked
-  too and belong to no feature.
+- Tasks 1 and 2 are done. **Task 3 (the trial) is done: go** (see "Trial result"
+  below). Tasks 4–20 are not started.
+- fewo-direkt reading is live on `main` through spec 015 (page reading in
+  tiers): the spec 007 watcher reads both watched rentals with the page reader
+  on the Mac mini. Spec 015 tasks 10 and 11 wait for this spec's stays table.
 - The festival bot (spec 010) is on the branch `feature/festival-bot`, pushed,
-  not deployed. `main` no longer contains it, so a rental deploy leaves it out.
+  not deployed.
 
 ## Pick up here
 
-1. **Read the trial.** On the Mac mini: `~/page-reader/trial.log`, results in the
-   newest folder in `~/page-reader-trial/` (`results.csv`, one text file per
-   stay). The folder `2026-12-28-163930` is only a one-load test. The trial was
-   set for 2026-12-29 07:00 and ends by 23:00. If the log still says "waiting",
-   or the mini was restarted, it has to be started again (README there).
-2. **Decide go or no-go** by task 3: at least 27 of 30 clear answers, no refusal,
-   and a known wording for a booked stay. `matched` in `results.csv` only knows
-   two wordings, so count by reading the texts, not that column.
-3. ~~Check HomeToGo~~ Done 2026-12-28, see "HomeToGo check" below. Still open:
-   one "not free" answer from HomeToGo, for task 9.
-4. Save the shortened page texts as fixtures, write the result here, tick task 3.
-5. On go, continue with wave 4 (tasks 4–7).
+1. Look for a **booked** wording (FR8 needs it) and a minimum-stay wording: the
+   trial found neither. "kein Check-in möglich" may mean booked or "no arrival
+   that day"; a stay with an allowed arrival day inside a booked week would tell.
+2. Wave 4 (tasks 4–7). Task 6 can use `HouseRentalTracker/testdata/fewo_direkt/`
+   (`free.txt`, `no_check_in.txt`) instead of a new `fixtures/` folder.
+
+## Trial result (runs 1–4, 2026-12-29 and 2026-12-30)
+
+- **Runs 1–3 (2026-12-29):** loads 5 minutes apart. Each was refused (HTTP 429)
+  within 2–3 loads. Twelve loads an hour is too fast for fewo-direkt.
+- **Run 4 (2026-12-30):** one load an hour from 09:16 (`TRIAL_MIN_GAP_MINUTES=60`),
+  stays of 7 or 14 nights, 10 guests, both rentals. The user shortened it to end
+  at 21:00: **12 of 30 loads, all 12 clear, no refusal**, 3.7–4.4 s each.
+  - 7 × "Deine Daten sind verfügbar" with "Der aktuelle Preis beträgt … €" (free).
+  - 5 × "An diesem Tag ist in der Unterkunft kein Check-in möglich" (not free).
+  - No booked or minimum-stay wording turned up.
+- **Go rule as applied:** the user's shortening replaces "27 of 30" with "every
+  load clear and no refusal", met by 12 of 12. The pace that works is one
+  ordinary load per site an hour, which spec 015 caps; the planned 100 loads a
+  day are not possible.
+- **After the switch to the spec 015 reader (2026-12-30 21:02):** the rental bot's
+  first read, 21:59, Almhütte 15–29 August 2027, answered "not free". The
+  tier-3 test (spec 015 task 13) at 22:35, p11203372 2027-07-03, 7 nights, 10
+  adults: `ok`, free at 4.203 € (the trial saw 4.228 € that morning), 9 s; a
+  request without the token got HTTP 401.
+- Raw texts on the mini: `~/page-reader-trial/2026-12-30-091642/`, tier-3 reply
+  `~/page-reader/next/tier3_reply.txt`.
 
 ## What was found on 2026-12-28
 
@@ -85,9 +99,9 @@ the reading stops and the user decides (FR14).
 
 - Chrome 159, installed from dl.google.com; signature and notarization checked.
 - `~/page-reader`: reader, trial script, `.venv`, `token` (never in git),
-  `stays.csv` with the 30 trial stays. LaunchAgent `local.page-reader`, answers
-  on `127.0.0.1:8765` only. It came back by itself after a restart.
-- For the bot, `PAGE_READER_HOST` must become the mini's home network address.
+  `stays.csv` with the 30 trial stays. LaunchAgent `local.page-reader`. Since
+  2026-12-30 21:02 it runs the spec 015 reader on `192.168.178.109:8765` (token
+  required); the trial's files are in `before-015/`.
 - About 12 GB of disk space were free.
 
 ## Small differences from tasks.md

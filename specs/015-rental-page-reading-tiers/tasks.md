@@ -31,7 +31,7 @@ that create those parts.
 - [ ] **10** — `[P]` `check` command: "comes later" and "can't check right now"
 - [ ] **11** — stay_checker: cap-aware gap, postponed on-demand answers, stopped day
 - [ ] **12** — Specs 011 and 009, CHANGELOG entry
-- [ ] **13** — `[P]` Operator setup and live tier-3 load on the Mac mini (by hand)
+- [x] **13** — `[P]` Operator setup and live tier-3 load on the Mac mini (by hand) — 2026-12-30: `ok` in 9 s, 401 without token, in `loads.json`; `RENTAL_OPERATOR_NUMBER` still unset
 
 - [x] **W** — (added 2026-12-30) The watcher of spec 007 reads fewo-direkt through `read_stay`:
   `browser_sites.py`, `page_answers`, background loop in app.py, "comes later" / "can't check"
