@@ -47,6 +47,7 @@ SLOT_NAMES = (
     "duration",
     "what",
     "member",
+    "times",
 )
 _BOOL_SLOTS = {"done_confirmation", "count_stats"}
 
@@ -117,7 +118,7 @@ Intents and their slots:
 - add_once: a new one-time task due on a specific day (a task without any date is add_chore, never add_once). name, schedule (when it is due), remind_time, count_stats,
   done_confirmation
 - mark_done: a chore was done. chore, member (only if the message says someone other than the sender did it,
-  or that it should be credited to someone else)
+  or that it should be credited to someone else), times (only if the message says it was done more than once)
 - undo_done: take back the last "done" of a chore. chore
 - skip_chore: skip the coming reminder of a chore once ("this week we don't need it", "diese Woche nicht"); the
   chore stays and keeps its schedule. chore
@@ -133,6 +134,8 @@ Slot formats (use exactly these, the bot parses them literally):
   only drop articles and turn "zu"/"to" phrases into the base form ("den vermieter anzurufen" -> "Vermieter anrufen",
   "to water the plants" -> "Water the plants"). Never split or join words: "Fensterputzen" stays "Fensterputzen".
 - display_name: the name exactly as the sender wrote it.
+- times (mark_done): how often the chore was done, as digits ("4 mal", "4 times", "viermal" -> "4"). One
+  mark_done action with times, never the same action repeated.
 - member: copied exactly from the list of group members below (match it case-insensitively). Leave it out
   when the sender did the chore themselves ("ich", "I", "wir", "we").
 - chore: must be copied exactly from the list of existing chores below, or from the name / new_name of an
@@ -175,6 +178,7 @@ Examples (existing chores: Bad putzen, Müll rausbringen, Küche):
 "was steht noch an?" -> {"kind":"action","actions":[{"intent":"show","slots":{"what":"list"}}],"suggestions":[],"confidence":0.85}
 "ich bin ab nächster woche 2 wochen im urlaub" -> {"kind":"action","actions":[{"intent":"vacation","slots":{"when":"1 week","duration":"2 weeks"}}],"suggestions":[],"confidence":0.8}
 "Müll bitte nur noch dienstags" -> {"kind":"action","actions":[{"intent":"edit_chore","slots":{"chore":"Müll rausbringen","field":"schedule","value":"every tuesday"}}],"suggestions":[],"confidence":0.8}
+"ich hab 4 mal die spülmaschine ausgeräumt" -> {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Spülmaschine ausräumen","times":"4"}}],"suggestions":[],"confidence":0.9}
 "bad und küche sind sauber" -> {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Bad putzen"}},{"intent":"mark_done","slots":{"chore":"Küche"}}],"suggestions":[],"confidence":0.9}
 "müll ist raus, neue aufgabe blumen gießen jeden sonntag" ->
   {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Müll rausbringen"}},{"intent":"add_chore","slots":{"name":"Blumen gießen","schedule":"every sunday"}}],"suggestions":[],"confidence":0.9}

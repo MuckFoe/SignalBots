@@ -45,7 +45,7 @@ yes, no, or which ones to leave out.
   and run only after `yes` from the same sender as their next message. Any other
   next message drops the plan. `show` runs at once, headed "Understood as:
   <command>". A tip names the exact command for next time. This FR covers a
-  message with exactly one action; several actions follow FR11–FR16.
+  message with exactly one action; several actions follow FR11–FR16; a chore done several times follows FR17.
 - **FR7** — Chatter in a group gets no reply. In a group, an answer with
   confidence below `LLM_GROUP_MIN_CONFIDENCE` (default 0.6) is treated as not
   understood. In a direct chat, chatter or `unclear` gets "did you mean" with up
@@ -118,6 +118,14 @@ yes, no, or which ones to leave out.
   line and the others still run; what has run stays done. The reply has one
   line per action (done or failed) and a tip with the exact commands for next
   time.
+- **FR17** — Done several times. When the message says a chore was done more
+  than once ("ich hab 4 mal die Spülmaschine ausgeräumt"), the model gives one
+  `mark_done` action with `times` (digits) instead of repeating the action.
+  The confirmation shows the count ("… als erledigt markieren (4×)") and `yes`
+  saves that many completions, all with the current time, for the sender or
+  the named member. Counts from 2 to 20 are taken; anything else counts once.
+  A one-time task is gone after its first completion, so it counts once.
+  `undo done` takes back one completion at a time.
 
 ## Non-functional requirements
 
@@ -188,6 +196,10 @@ yes, no, or which ones to leave out.
   was deleted after the question, when `ja` is sent, then actions 1 and 3 run,
   the reply marks 2 as failed with the normal "not found" text, and actions 1
   and 3 stay done.
+- **FR17** — Given the chore Spülmaschine, when the model reads "4 mal
+  spülmaschine ausgeräumt" as `mark_done` with `times` "4" and `ja` is sent,
+  then 4 completions are saved and the reply starts with "4× ✅". With
+  `times` "500" the confirmation shows no count and one completion is saved.
 
 ## Open questions
 

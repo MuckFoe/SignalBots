@@ -120,6 +120,16 @@ class BatchListTests(BatchTestCase):
         self.assertEqual(plan["skipped"], [])
         self.assertEqual(self.llm.schema_names, ["interpretation"])
 
+    def test_fr17_repeated_done_in_a_list(self) -> None:
+        self.add_existing("Bad", "Spülmaschine")
+        self.llm.queue.append(answer(action("mark_done", chore="Spülmaschine", times="4"), action("mark_done", chore="Bad")))
+        reply = self.send("4 mal spülmaschine ausgeräumt und bad geputzt")
+        self.assertIn("1. 'Spülmaschine' als erledigt markieren (4×)", reply)
+        self.assertIn("2. 'Bad' als erledigt markieren", reply)
+        reply = self.send("ja")
+        self.assertIn("1. 4× ✅", reply)
+        self.assertEqual(self.done_count(), 5)
+
     def test_fr12_add_then_done_of_the_same_new_chore(self) -> None:
         self.llm.queue.append(
             answer(

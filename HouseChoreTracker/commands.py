@@ -3351,7 +3351,19 @@ def _run_llm_plan(
     """Run a confirmed plan through the normal code paths, without the command tip."""
     kind = plan.get("type")
     if kind == "command":
-        return handle_command(storage, plan["command"], sender, scope_id, group_id, _allow_llm=False)
+        reply = handle_command(storage, plan["command"], sender, scope_id, group_id, _allow_llm=False)
+        times = plan.get("times", 1)
+        if times > 1 and isinstance(reply, str) and reply.startswith("✅"):
+            # A repeated done (FR17): log it again; one reply, with the count.
+            done = 1
+            while done < times:  # a one-time chore is gone after its first done
+                again = handle_command(storage, plan["command"], sender, scope_id, group_id, _allow_llm=False)
+                if not (isinstance(again, str) and again.startswith("✅")):
+                    break
+                done += 1
+            if done > 1:
+                reply = f"{done}× {reply}"
+        return reply
     if kind == "add":
         schedule = schedule_from_storage(plan["schedule"])
         if schedule is None:
@@ -3463,6 +3475,18 @@ def _llm_fail(label: str, reason: str, code: str, gap: str | None = None, hint: 
     return {"ok": False, "label": label, "reason": reason, "hint": hint, "gap": gap, "code": code}
 
 
+_LLM_MAX_DONE_TIMES = 20
+
+
+def _llm_done_times(raw: object) -> int:
+    """The times slot of mark_done as a count from 1 to _LLM_MAX_DONE_TIMES; anything else is 1."""
+    try:
+        times = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return 1
+    return times if 1 <= times <= _LLM_MAX_DONE_TIMES else 1
+
+
 def _llm_ok(plan: dict, summary: str, names_after: list[str], show: bool = False) -> dict:
     return {
         "ok": True,
@@ -3560,12 +3584,18 @@ def _llm_plan_action(
             member_sender = storage.sender_by_display_name(scope_id, member) if member else None
             if member and member_sender is None:
                 return _llm_fail(chore, _text(language, "done_member_not_found", name=member), "no_member")
+            times = _llm_done_times(slots.get("times"))
+            suffix = f" ({times}×)" if times > 1 else ""
             if member_sender is not None and member_sender != sender:
                 member = storage.display_name(scope_id, member_sender)
                 plan = {"type": "command", "command": _llm_command(language, "done_for", chore=chore, member=member)}
-                return _llm_ok(plan, _text(language, "llm_summary_done_for", name=chore, member=member), names)
-            plan = {"type": "command", "command": _llm_command(language, "done", chore=chore)}
-            return _llm_ok(plan, _text(language, "llm_summary_done", name=chore), names)
+                summary = _text(language, "llm_summary_done_for", name=chore, member=member)
+            else:
+                plan = {"type": "command", "command": _llm_command(language, "done", chore=chore)}
+                summary = _text(language, "llm_summary_done", name=chore)
+            if times > 1:
+                plan["times"] = times
+            return _llm_ok(plan, summary + suffix, names)
         if intent == "undo_done":
             plan = {"type": "command", "command": _llm_command(language, "undo", chore=chore)}
             return _llm_ok(plan, _text(language, "llm_summary_undo", name=chore), names)

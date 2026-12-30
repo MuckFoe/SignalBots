@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-30 – Chore bot: a chore done several times
+
+### For the groups
+
+Only the chore bot changed; rental and expense chats get no message.
+
+```chores-de
+🔧 Putz-Bot: mehrmals erledigt
+
+🔁 Du hast etwas mehrmals gemacht? Schreib es einfach so, z. B. „ich hab 4 mal die Spülmaschine ausgeräumt“. Der Bot fragt „'Spülmaschine' als erledigt markieren (4×)“, und nach „ja“ zählt es 4-mal in der Statistik.
+
+🕒 Alle Einträge bekommen die aktuelle Uhrzeit. „rückgängig Spülmaschine“ nimmt einen davon zurück.
+```
+
+```chores-en
+🔧 Chore bot: done several times
+
+🔁 Did something more than once? Just say so, e.g. "I emptied the dishwasher 4 times". The bot asks "Mark 'Dishwasher' as done (4×)", and after "yes" it counts 4 times in the stats.
+
+🕒 All entries get the current time. "undo done Dishwasher" takes back one of them.
+```
+
+### Under the hood
+
+- Spec 006 FR17: new `times` slot for `mark_done` (prompt rule and example). `_llm_plan_action` puts
+  `times` (2–20, else 1) into the plan; `_run_llm_plan` runs the done command that many times and
+  stops early when a repeat fails (a one-time task is gone after its first done). Works in lists too.
+
 ## 2026-12-30 – Rental bot: trip settings and requirements
 
 ### For the groups

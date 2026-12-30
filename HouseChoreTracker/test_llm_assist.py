@@ -472,6 +472,45 @@ class DoneAndUndoTests(LlmAssistTestCase):
         self.assertIsNone(self.storage.get_pending_llm_action(SCOPE, SENDER))
         self.assertEqual(self.done_count("Bad putzen"), 0)
 
+    def test_mark_done_several_times(self) -> None:
+        self.add_existing("Spülmaschine")
+        text = "ich hab 4 mal die spülmaschine ausgeräumt"
+        self.llm.answers[text] = llm_output(intent="mark_done", chore="Spülmaschine", times="4")
+        self.assertIn("'Spülmaschine' als erledigt markieren (4×)", self.send(text))
+        self.assertEqual(self.done_count("Spülmaschine"), 0)
+        reply = self.send("ja")
+        self.assertTrue(reply.startswith("4× ✅"), reply)
+        self.assertEqual(self.done_count("Spülmaschine"), 4)
+
+    def test_mark_done_several_times_for_another_member(self) -> None:
+        self.add_existing()
+        self.llm.answers["Anna hat 3x das Bad geputzt"] = llm_output(
+            intent="mark_done", chore="Bad putzen", member="Anna", times=3
+        )
+        self.assertIn("von Anna markieren (3×)", self.send("Anna hat 3x das Bad geputzt"))
+        self.send("ja")
+        with self.storage._connect() as conn:
+            done_by = [row["sender"] for row in conn.execute("SELECT sender FROM chore_logs WHERE scope_id = ?", (SCOPE,))]
+        self.assertEqual(done_by, [OTHER] * 3)
+
+    def test_mark_done_times_out_of_range_counts_once(self) -> None:
+        self.add_existing()
+        self.llm.answers["bad 500 mal geputzt"] = llm_output(intent="mark_done", chore="Bad putzen", times="500")
+        self.assertNotIn("×", self.send("bad 500 mal geputzt"))
+        self.send("ja")
+        self.assertEqual(self.done_count("Bad putzen"), 1)
+
+    def test_mark_done_several_times_on_a_one_time_task_counts_once(self) -> None:
+        for step in ("einmal Vermieter morgen", "09:00", "ja", "ja"):
+            self.send(step)
+        name = "Vermieter"
+        self.assertIsNotNone(self.chore(name))
+        self.llm.answers["vermieter 2 mal angerufen"] = llm_output(intent="mark_done", chore=name, times="2")
+        self.send("vermieter 2 mal angerufen")
+        reply = self.send("ja")
+        self.assertFalse(reply.startswith("2×"), reply)
+        self.assertEqual(self.done_count(name), 1)
+
     def test_member_names_reach_the_prompt(self) -> None:
         messages = llm_assist.build_messages("x", "de", ["Bad putzen"], True, member_names=["Anna", "Mo"])
         self.assertIn("Group members: Anna, Mo", messages[-1]["content"])
