@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-30 – Page reader: switch to spec 015 after the trial (operator only)
+
+No chat notices anything, so there is no message.
+
+- Mac mini: Patchright 1.66.1 installed in `~/page-reader/.venv`; the spec 015 reader
+  (`browser` field, `loads.json` ledger) staged in `~/page-reader/next/`.
+- `next/switch.sh` waits for the trial (pid 3446, ends about 2026-12-31 21:16), keeps the old
+  files in `before-015/`, puts the new ones in and reloads the LaunchAgent. Log:
+  `~/page-reader/next/switch.log`. Not done now: the ledger's 1 load/hour cap could refuse the
+  trial's hourly loads, which are 60 minutes apart.
+- The plist's `PAGE_READER_HOST` becomes 192.168.178.109, so the rental bot can reach the reader
+  (token still required; the mini's firewall is off, nothing changes outside the home network).
+
 ## 2026-12-30 – Rental bot: everyday wording; fewo-direkt prices prepared
 
 ### For the groups

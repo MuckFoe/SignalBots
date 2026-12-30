@@ -60,9 +60,10 @@ cd ~/page-reader && ~/.local/bin/uv pip install --python .venv/bin/python -r req
 
 No `patchright install` is needed: it uses Google Chrome from *Applications*.
 
-The reader only answers on the Mac mini itself for now. That is enough for the
-trial. For the bot, `PAGE_READER_HOST` in the plist becomes the mini's address in
-the home network.
+The reader answers on the Mac mini's wired address in the home network
+(`PAGE_READER_HOST` 192.168.178.109 in the plist, since 2026-12-31; until then only
+127.0.0.1), so the rental bot on the server can reach it. Every request still needs
+the token. A trial run on the mini itself then uses `http://192.168.178.109:8765`.
 
 ## Run the trial
 
