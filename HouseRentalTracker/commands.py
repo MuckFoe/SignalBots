@@ -103,8 +103,8 @@ TEXT = {
         "add_label": "Which name should I save this rental under?\nSuggestion: {suggested}\nReply with a name, or cancel.",
         "add_named": "🏠 Name from the listing: {label}\n(Another name? Reply: name <new name>)",
         "add_renamed": "🏠 Name: {label}",
-        "add_check_in": "Check-in date for the price check (YYYY-MM-DD, e.g. 2027-07-01), or cancel.",
-        "add_check_out": "Check-out date (YYYY-MM-DD, e.g. 2027-07-08), or cancel.",
+        "add_check_in": "Check-in date for the price check (e.g. 2027-07-01 or 1.7.2027), or cancel.",
+        "add_check_out": "Check-out date (e.g. 2027-07-08 or 8.7.2027), or cancel.",
         "add_guests": "How many guests? Reply with a number, or cancel.",
         "add_confirm": (
             "Add '{label}'?\n"
@@ -121,7 +121,7 @@ TEXT = {
         "confirm_expected": "Please reply with yes, no or cancel.",
         "invalid_url": "That does not look like a valid link.",
         "unsupported_site": "I don't know this website yet. Add it with: add website <domain>",
-        "invalid_date": "Please use the date format YYYY-MM-DD, e.g. 2027-07-01.",
+        "invalid_date": "I could not read that date. Write it like 2027-07-01 or 1.7.2027.",
         "invalid_guests": "The number of guests must be between 1 and 30.",
         "invalid_checkout": "The check-out date must be after the check-in date.",
         "website_added": "Website added: {host}",
@@ -134,6 +134,17 @@ TEXT = {
         "poll_started": "🔍 Checking all rentals now…",
         "poll_done": "✅ Check finished: {changed} change(s).",
         "poll_no_changes": "✅ No changes found.",
+        "poll_unreadable": "⚠️ '{label}': the website could not be read right now. The last known values stay.",
+        "unreadable_notice": (
+            "⚠️ '{label}' could not be read in the last {n} checks. The values shown are from {checked}.\n"
+            "If the listing is gone, remove it with: remove {label}"
+        ),
+        "poll_first": (
+            "🆕 First check of '{label}' for these dates:\n"
+            "- availability: {availability}\n"
+            "- price per night: {night_price}\n"
+            "- total price: {total_price}"
+        ),
         "poll_change": (
             "📢 Change for '{label}':\n"
             "- availability: {availability}\n"
@@ -211,8 +222,8 @@ TEXT = {
         "add_label": "Unter welchem Namen soll ich die Unterkunft speichern?\nVorschlag: {suggested}\nAntworte mit einem Namen oder mit abbrechen.",
         "add_named": "🏠 Name aus dem Inserat: {label}\n(Anderer Name? Antworte: name <neuer Name>)",
         "add_renamed": "🏠 Name: {label}",
-        "add_check_in": "Anreisedatum für die Preisabfrage (JJJJ-MM-TT, z.B. 2027-07-01) – oder abbrechen.",
-        "add_check_out": "Abreisedatum (JJJJ-MM-TT, z.B. 2027-07-08) – oder abbrechen.",
+        "add_check_in": "Anreisedatum für die Preisabfrage (z.B. 1.7.2027 oder 2027-07-01) – oder abbrechen.",
+        "add_check_out": "Abreisedatum (z.B. 8.7.2027 oder 2027-07-08) – oder abbrechen.",
         "add_guests": "Wie viele Gäste? Antworte mit einer Zahl oder mit abbrechen.",
         "add_confirm": (
             "'{label}' hinzufügen?\n"
@@ -229,7 +240,7 @@ TEXT = {
         "confirm_expected": "Bitte antworte mit ja, nein oder abbrechen.",
         "invalid_url": "Das sieht nicht nach einem gültigen Link aus.",
         "unsupported_site": "Diese Webseite kenne ich noch nicht. Füge sie hinzu mit: webseite hinzufügen <Domain>",
-        "invalid_date": "Bitte das Datum im Format JJJJ-MM-TT angeben, z.B. 2027-07-01.",
+        "invalid_date": "Das Datum konnte ich nicht lesen. Schreib es z.B. so: 1.7.2027 oder 2027-07-01.",
         "invalid_guests": "Die Anzahl der Gäste muss zwischen 1 und 30 liegen.",
         "invalid_checkout": "Die Abreise muss nach der Anreise liegen.",
         "website_added": "Webseite hinzugefügt: {host}",
@@ -242,6 +253,17 @@ TEXT = {
         "poll_started": "🔍 Prüfe jetzt alle Unterkünfte …",
         "poll_done": "✅ Prüfung abgeschlossen: {changed} Änderung(en).",
         "poll_no_changes": "✅ Keine Änderungen gefunden.",
+        "poll_first": (
+            "🆕 Erste Prüfung von '{label}' für diese Daten:\n"
+            "- Verfügbarkeit: {availability}\n"
+            "- Preis pro Nacht: {night_price}\n"
+            "- Gesamtpreis: {total_price}"
+        ),
+        "poll_unreadable": "⚠️ '{label}': Die Webseite ließ sich gerade nicht lesen. Die letzten bekannten Werte bleiben.",
+        "unreadable_notice": (
+            "⚠️ '{label}' ließ sich bei den letzten {n} Prüfungen nicht lesen. Die Werte sind vom {checked}.\n"
+            "Gibt es das Inserat nicht mehr, entferne es mit: entfernen {label}"
+        ),
         "poll_change": (
             "📢 Änderung bei '{label}':\n"
             "- Verfügbarkeit: {availability}\n"
@@ -529,7 +551,7 @@ def _format_listing_block(row, idx: int, origin_name: str, language: str) -> str
         night_price=format_money(row["price_per_night"], row["currency"], language),
         total_price=format_money(row["total_price"], row["currency"], language),
         cleaning_fee=format_money(row["cleaning_fee"], row["currency"], language),
-        location=row["location_name"] or row["title"] or ("n/a" if language == "en" else "k.A."),
+        location=row["location_name"] or ("n/a" if language == "en" else "k.A."),  # never the title: a sales line, not a place
         origin=origin_name,
         drive=format_drive_time(row["drive_minutes"], row["drive_km"], language),
         bedrooms=_format_optional_int(row["bedrooms"], language),
@@ -575,16 +597,25 @@ def _trip_alert_dates(start: date, end: date, language: str) -> str:
     return f"{start.day}{dot} {month[start.month - 1]} – {end.day}{dot} {month[end.month - 1]} {end.year}"
 
 
+def format_unreadable_message(storage: Storage, scope_id: str, row, count: int) -> str:
+    """Once, when a listing could not be read count checks in a row (spec 007 FR7)."""
+    language = storage.get_language(scope_id)
+    fresh = storage._find_listing(scope_id, row["label"]) or row
+    checked = fresh["last_checked_at"] or ("never" if language == "en" else "nie")
+    return _text(language, "unreadable_notice", label=row["label"], n=count, checked=checked)
+
+
 def format_trip_over_message(storage: Storage, scope_id: str, trip) -> str:
     language = storage.get_language(scope_id)
     return _TRIP_ALERT_TEXT.get(language, _TRIP_ALERT_TEXT["en"])["over"].format(name=trip.name)
 
 
-def format_change_message(storage: Storage, scope_id: str, label: str, result: ScrapeResult, target=None) -> str:
+def format_change_message(storage: Storage, scope_id: str, label: str, result: ScrapeResult, target=None,
+                          first_read: bool = False) -> str:
     language = storage.get_language(scope_id)
     text = _text(
         language,
-        "poll_change",
+        "poll_first" if first_read else "poll_change",
         label=label,
         availability=format_availability(result.available, language),
         night_price=format_money(result.price_per_night, result.currency, language),
@@ -1180,11 +1211,16 @@ def handle_command(
     if command_lowered in {"poll", "check", "prüfen", "jetzt prüfen"} or (admin_seen and command_lowered in {"poll", "prüfen"}):
         outcomes = poller.poll_all(scope_id)
         change_messages = []
+        unreadable = []
         for outcome in outcomes:
             row, did_change, result = outcome
             if did_change:
                 change_messages.append(format_change_message(
-                    storage, scope_id, row["label"], result, getattr(outcome, "target", None)))
+                    storage, scope_id, row["label"], result, getattr(outcome, "target", None),
+                    getattr(outcome, "first_read", False)))
+            elif result.read_failed and row["label"] not in unreadable:
+                unreadable.append(row["label"])
+        change_messages += [_text(language, "poll_unreadable", label=label) for label in unreadable]
         if change_messages:
             return change_messages
         return _with_usage_tip(storage, scope_id, sender, language, "poll", _text(language, "poll_no_changes"))

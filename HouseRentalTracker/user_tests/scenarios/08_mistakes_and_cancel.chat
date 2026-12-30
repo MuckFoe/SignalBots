@@ -6,8 +6,13 @@ anna: das ist kein link
   ~ does not look like a valid link
 anna: cancel
   = ↩️ Cancelled.
-anna: add https://www.casamundo.de/rental/950127ede8c77b30 07.08.2027 21.08.2027 8
-  ~ date format
+# German dates are fine too.
+anna: add https://www.casamundo.de/rental/950127ede8c77b30 07.08.2027 21.8.27 8
+  ~ 2027-08-07 to 2027-08-21, 8 guest(s)
+anna: cancel
+  = ↩️ Cancelled.
+anna: add https://www.casamundo.de/rental/950127ede8c77b30 31.02.2027 03.03.2027 8
+  ~ could not read that date
 anna: add https://www.casamundo.de/rental/950127ede8c77b30 2027-08-21 2027-08-07 8
   ~ check-out date must be after the check-in date
 anna: add https://www.casamundo.de/rental/950127ede8c77b30 2027-08-07 2027-08-21 40
@@ -15,13 +20,13 @@ anna: add https://www.casamundo.de/rental/950127ede8c77b30 2027-08-07 2027-08-21
 anna: add https://www.casamundo.de/rental/950127ede8c77b30 2027-08-07 2027-08-21 acht
   ~ between 1 and 30
 anna: add https://www.casamundo.de/rental/950127ede8c77b30 2027-08-07
-  ~ date format
+  ~ could not read that date
 # Step by step, with every mistake on the way.
 anna: add https://www.casamundo.de/rental/950127ede8c77b30
   ~ Check-in date
 anna: next saturday
-  ~ date format
-anna: 2027-08-07
+  ~ could not read that date
+anna: 7.8.2027
   ~ Check-out date
 anna: 2027-08-01
   ~ must be after the check-in date

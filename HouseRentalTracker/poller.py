@@ -30,11 +30,17 @@ class PollOutcome(tuple):
         self.trip_id = trip_id
         self.target = target
         self.drive = drive
+        self.unreadable = 0  # set to the count when this poll made it UNREADABLE_NOTICE_AFTER in a row
+        self.first_read = False  # the first read of a trip's own dates: "changed" means "here it is"
         return self
 
     row = property(lambda self: self[0])
     changed = property(lambda self: self[1])
     result = property(lambda self: self[2])
+
+
+# After this many failed reads in a row the chat hears once that the values are old (spec 007 FR7).
+UNREADABLE_NOTICE_AFTER = 3
 
 
 class Poller:
@@ -52,8 +58,14 @@ class Poller:
         Also keeps the read page text, even when no facts were read (spec 014 FR21).
         A failed read or one with no facts leaves the file as it is; never raises.
         """
-        if result.error or result.fallback_failed or not (result.page_html or result.page_text):
+        if result.error or result.fallback_failed or result.read_failed:
             return
+        if not (result.page_html or result.page_text):
+            # An API read (HomeToGo) brings no page, but what it read is still on the listing:
+            # its title and place count as the page's text, its numbers as page facts.
+            result.page_text = "\n".join(t for t in (result.title, result.location_name) if t) or None
+            if not result.page_text and not page_facts.result_facts(result):
+                return
         try:
             listing_id = listing_id_or_label
             if isinstance(listing_id, str):
@@ -90,8 +102,22 @@ class Poller:
         targets = trip_planner.check_targets(self.storage, scope_id, row, self.today()) if trips_on else []
         if not targets or all(t.trip_id is None for t in targets):
             changed, result = self.poll_listing_row(row)
-            return [PollOutcome(row, changed, result, None, targets[0] if targets else None,
-                                (row["drive_minutes"], row["drive_km"]))]
+            outcomes = [PollOutcome(row, changed, result, None, targets[0] if targets else None,
+                                    (row["drive_minutes"], row["drive_km"]))]
+            return self._count_reads(row, outcomes)
+        return self._count_reads(row, self._poll_trip_targets(row, targets))
+
+    def _count_reads(self, row, outcomes: list) -> list:
+        """Counts failed reads in a row; the poll that makes it UNREADABLE_NOTICE_AFTER is flagged once."""
+        failed = bool(outcomes) and all(o.result.read_failed for o in outcomes)
+        error = outcomes[0].result.error if failed else None
+        count = self.storage.count_read(row["id"], failed, error)
+        if failed and count == UNREADABLE_NOTICE_AFTER:
+            outcomes[0].unreadable = count
+        return outcomes
+
+    def _poll_trip_targets(self, row, targets) -> list:
+        scope_id = row["scope_id"]
         outcomes = []
         facts_done = False
         for target in targets:
@@ -114,6 +140,9 @@ class Poller:
             row["url"], target.start, target.end, target.guests,
             adapter_id=row["adapter_id"], scope_id=scope_id,
         )
+        if result.read_failed:  # the site did not answer: nothing changed, nothing is saved
+            drive = (state.get("drive_minutes"), state.get("drive_km")) if state else (None, None)
+            return PollOutcome(row, False, result, target.trip_id, target, drive)
         if result.fallback_failed and state:
             keep_last_known(result, state)
         if result.lat is not None and result.lon is not None:
@@ -124,14 +153,24 @@ class Poller:
         else:
             drive_minutes, drive_km = None, None
         snapshot = self.storage._snapshot_dict(result, drive_minutes, drive_km)
-        changed = False
+        new = self.storage._notify_snapshot(snapshot)
+        first_read = False
         if state is not None:
-            changed = self.storage._notify_snapshot(state) != self.storage._notify_snapshot(snapshot)
+            changed = self.storage._notify_snapshot(state) != new
+        elif _same_stay(row, target):
+            # The listing's own read is for the same stay: compare with it, so a change
+            # between adding and the first check is not lost.
+            changed = self.storage._notify_snapshot(self.storage._row_snapshot(row)) != new
+        else:
+            # Nothing was read for these dates yet: tell the chat what the stay costs.
+            changed = first_read = True
         now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
         with self.storage._connect() as conn:
             trip_store.save_check_state(conn, scope_id, row["id"], target.trip_id, snapshot,
                                         drive_minutes, drive_km, now)
-        return PollOutcome(row, changed, result, target.trip_id, target, (drive_minutes, drive_km))
+        outcome = PollOutcome(row, changed, result, target.trip_id, target, (drive_minutes, drive_km))
+        outcome.first_read = first_read
+        return outcome
 
     def poll_listing_row(self, row) -> tuple[bool, ScrapeResult]:
         check_in = parse_date(row["check_in"])
@@ -149,6 +188,8 @@ class Poller:
             adapter_id=row["adapter_id"],
             scope_id=row["scope_id"],
         )
+        if result.read_failed:  # the site did not answer: keep everything as the last good read left it
+            return False, result
         if result.fallback_failed:
             keep_last_known(result, row)
         drive_minutes, drive_km = self._drive_for_scope(row["scope_id"], result, row)
@@ -190,6 +231,11 @@ class Poller:
         origin_name, origin_lat, origin_lon = self.storage.get_drive_origin(scope_id)
         del origin_name
         return driving_time_minutes(origin_lat, origin_lon, result.lat, result.lon)
+
+
+def _same_stay(row, target) -> bool:
+    return (str(row["check_in"]) == target.start.isoformat() and str(row["check_out"]) == target.end.isoformat()
+            and int(row["guests"]) == int(target.guests))
 
 
 def keep_last_known(result: ScrapeResult, row) -> None:

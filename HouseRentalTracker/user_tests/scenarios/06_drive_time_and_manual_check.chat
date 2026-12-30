@@ -18,7 +18,7 @@ anna: yes
   ~ ✅ Rental added: Haus am See mit Steg.
 anna: overview
   ~ availability: free
-  ~ price per night: €180,00
+  ~ price per night: €180.00
   ~ location: Titisee-Neustadt, Baden-Württemberg, DE
   ~ drive from Freiburg:
   !~ drive from Freiburg: n/a
@@ -29,7 +29,7 @@ ben: check
 @site haus-am-see price 210
 ben: check
   ~ Change for 'Haus am See mit Steg'
-  ~ €210,00
+  ~ €210.00
 # The manual check already told the chat, so the scheduled check has nothing new.
 @scheduled-check
   push none
@@ -37,6 +37,15 @@ ben: check
 @scheduled-check
   push ~ Change for 'Haus am See mit Steg'
   push ~ booked
+# The site is down: a check by hand says so, in English, and keeps the values.
+@site haus-am-see down
+ben: check
+  = ⚠️ 'Haus am See mit Steg': the website could not be read right now. The last known values stay.
+@scheduled-check
+  push none
+ben: overview
+  ~ availability: booked
+@site haus-am-see up
 anna: stats
   ~ rentals you added: 1
 ben: stats

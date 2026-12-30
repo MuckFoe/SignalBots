@@ -35,7 +35,7 @@ anna: poll
 @site casamundo price 380
 anna: check
   ~ Change for 'Familienorientiertes Chalet mit Garten'
-  ~ €380,00
+  ~ €380.00
   !~ Haus am See mit Steg
 anna: verlauf Haus am See mit Steg
   ~ History of 'Haus am See mit Steg'

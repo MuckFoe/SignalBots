@@ -76,6 +76,13 @@ list, dates, guest count and start address, and alerts say which trip a house is
   listing's own dates.
 - **FR16** WHEN a listing is in several trips with dates THE SYSTEM SHALL check
   it once for each trip's dates.
+- **FR16a** WHEN a listing is checked for a trip's dates for the first time
+  THE SYSTEM SHALL compare with the listing's own last values if they were
+  for the same stay (dates and guests), and otherwise tell the group the
+  prices it found ("First check of '<name>' for these dates"). Later checks
+  of those dates only tell changes. A failed read of the website stores
+  nothing for those dates (spec 007 FR7). (2026-12-30; before, a first check
+  was stored silently, so a change found by it was never told.)
 - **FR17** WHEN a listing is in no trip, or only in trips without dates, THE
   SYSTEM SHALL check it for its own dates as today.
 - **FR21** WHEN the watcher checks a listing for a trip that has a guest count

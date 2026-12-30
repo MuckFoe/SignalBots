@@ -11,7 +11,13 @@ from dotenv import load_dotenv
 from flask import Flask, request
 
 from bot_registry import runtime_bot_id
-from commands import format_change_message, format_trip_over_message, handle_command, text_for
+from commands import (
+    format_change_message,
+    format_trip_over_message,
+    format_unreadable_message,
+    handle_command,
+    text_for,
+)
 import requirement_check
 import trip_planner
 from poller import Poller, load_custom_hosts
@@ -127,8 +133,11 @@ def _run_poll(pass_scheduled: bool = False) -> None:
         if changed:
             _notify_scope(
                 row["scope_id"],
-                format_change_message(storage, row["scope_id"], row["label"], result, outcome.target),
+                format_change_message(storage, row["scope_id"], row["label"], result, outcome.target,
+                                      getattr(outcome, "first_read", False)),
             )
+        if getattr(outcome, "unreadable", 0):
+            _notify_scope(row["scope_id"], format_unreadable_message(storage, row["scope_id"], row, outcome.unreadable))
     # Spec 014 FR15: requirement results that changed with tonight's read.
     try:
         alerts = requirement_check.after_poll(storage, outcomes)

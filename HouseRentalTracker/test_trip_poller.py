@@ -87,13 +87,25 @@ class TripPollerTest(unittest.TestCase):
         self.assertEqual((st["drive_minutes"], st["drive_km"]), (48, 11.5))
         self.assertIsNone(self.row(l["id"])["last_checked_at"])
 
-    def test_first_trip_check_no_change_then_change(self):
+    def test_first_trip_check_tells_the_prices_then_only_changes(self):
         l = self.listing()
         self.trip("Skiing", date(2027, 2, 14), date(2027, 2, 21), l)
-        self.assertFalse(self.poller.poll_targets(self.row(l["id"]))[0].changed)
-        self.assertFalse(self.poller.poll_targets(self.row(l["id"]))[0].changed)
+        first = self.poller.poll_targets(self.row(l["id"]))[0]
+        self.assertTrue(first.changed)
+        self.assertTrue(first.first_read)  # nothing was read for the trip's dates before
+        again = self.poller.poll_targets(self.row(l["id"]))[0]
+        self.assertFalse(again.changed)
+        self.assertFalse(again.first_read)
         self.reg.price = 120.0
         self.assertTrue(self.poller.poll_targets(self.row(l["id"]))[0].changed)
+
+    def test_first_trip_check_of_the_same_stay_compares_with_the_listing(self):
+        l = self.listing()  # 2027-03-01 to 2027-03-08, 4 guests, nothing read yet
+        self.trip("Same", date(2027, 3, 1), date(2027, 3, 8), l, guests=4)
+        out = self.poller.poll_targets(self.row(l["id"]))[0]
+        self.assertFalse(out.first_read)
+        self.assertTrue(out.changed)  # the listing row had no price; now there is one
+        self.assertFalse(self.poller.poll_targets(self.row(l["id"]))[0].changed)
 
     def test_fr12_no_trips_same_as_before(self):
         l = self.listing()

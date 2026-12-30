@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 from typing import Callable, Optional
 
 import free_text
-from utils import hostname
+from utils import hostname, parse_date
 import listing_questions
 import listing_render
 import listing_resolver
@@ -255,7 +255,7 @@ def execute(storage, scope_id: str, sender: str, steps: list[Intent], text: str,
         elif s.kind == "add_listing":
             # the same path as a typed "add für <trips> <link>" (spec 013 FR9/FR10)
             trips = f"für {', '.join(s.trips)} " if s.trips else ""
-            replies += _flat(run_command(f"add {trips}{s.url}"))
+            replies += _flat(run_command(f"add {trips}{s.url}{_stay(s)}"))
         elif s.kind in free_text.TRIP_KINDS and s.kind not in ("trip_answer", "trip_show"):
             parsed = trip_free_text.to_trip_intent(storage, scope_id, s)
             if parsed is None:
@@ -269,6 +269,15 @@ def execute(storage, scope_id: str, sender: str, steps: list[Intent], text: str,
             replies += _flat(listing_questions.handle_free_text(
                 storage, scope_id, sender, text, lang, date.today(), s))
     return replies
+
+
+def _stay(step) -> str:
+    """" <check-in> <check-out> [guests]" when the message named a stay that makes sense, else ""."""
+    start, end = parse_date(step.start or ""), parse_date(step.end or "")
+    if start is None or end is None or end <= start:
+        return ""
+    guests = f" {step.guests}" if step.guests and 1 <= step.guests <= 30 else ""
+    return f" {start.isoformat()} {end.isoformat()}{guests}"
 
 
 def _ask(storage, scope_id, sender, text, steps, lang, original) -> str:

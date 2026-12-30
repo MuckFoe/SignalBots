@@ -1,5 +1,66 @@
 # Changelog
 
+## 2026-12-30 – Rental bot: no false alarms when a website is down; fixes from the user tests
+
+### For the groups
+
+Only the rental bot changed; chore and expense chats get no message.
+
+```rentals-de
+🔧 Ferienhaus-Bot: weniger Fehlalarme, mehr Antworten
+
+🌐 Ist eine Webseite mal nicht erreichbar, meldet der Bot das nicht mehr als „belegt“. Er behält die letzten Werte. Erst wenn sie 3-mal hintereinander nicht lesbar ist, sagt er einmal Bescheid.
+
+📅 Daten gehen jetzt auch deutsch: 7.8.2027 oder 07.08.2027. Und „schaut mal, <Link> für 8 Leute vom 7.8. bis 21.8.2027“ übernimmt Daten und Gäste direkt.
+
+❓ Fragen zu Casamundo-Häusern klappen jetzt, z. B. „wie viel kostet das Chalet pro Nacht?“ oder „hat das Chalet eine Sauna?“.
+
+🧳 Kommt ein Haus in eine Reise mit anderen Daten, meldet der Bot bei der ersten Prüfung einmal die Preise für diese Daten.
+
+📝 Notizen lesen sich jetzt normal, z. B. „Notiz gespeichert: Kamin kaputt“. „Notiz Haus 7“ bei nur 3 Häusern landet nicht mehr bei Haus 1, der Bot fragt nach.
+
+🏠 fewo-direkt-Links lassen sich wieder hinzufügen. Den Preis liest der Bot dort noch nicht.
+```
+
+```rentals-en
+🔧 Rental bot: fewer false alarms, more answers
+
+🌐 When a website is down for a moment, the bot no longer reports the house as "booked". It keeps the last values. Only if it can't read the site 3 times in a row does it tell you, once.
+
+📅 Dates also work the German way now: 7.8.2027. And "look, <link> for 8 people from 7 Aug to 21 Aug 2027" takes the dates and guests straight away.
+
+❓ Questions about Casamundo houses now work, e.g. "how much is the chalet per night?" or "does the chalet have a sauna?".
+
+🧳 When a house goes into a trip with other dates, the first check tells you its prices for those dates once.
+
+📝 Notes read normally now, e.g. "Note saved: fireplace broken". "note for house 7" when there are only 3 houses no longer lands on house 1; the bot asks which one.
+
+🏠 fewo-direkt links can be added again. The bot can't read their price yet.
+
+💶 Prices in English chats are written €5,085.97 now.
+```
+
+### Under the hood
+
+- Spec 007 FR7: `ScrapeResult.read_failed` (HomeToGo without an availability answer, a page that
+  does not load). The poller then stores nothing (no `keep_last_known`, no history row, no
+  `last_checked_at`) and counts `listings.failed_reads`; at 3 `PollOutcome.unreadable` sends
+  `format_unreadable_message` once. Trip targets: a failed read saves no check state.
+- Spec 007 FR3: `HomeToGoAdapter.matches` needs an offer id; `registry.scrape` re-detects a stored
+  adapter that does not match the link (old fewo-direkt rows). Price still needs spec 015's browser.
+- Spec 007 FR5: location only from `location_name`; `format_money` English `€5,085.97`.
+- Spec 007 FR4: `utils.parse_date` also takes D.M.YYYY and D.M.YY; a free-text add passes the
+  intent's start, end and guests to `add` (`action_plan._stay`).
+- Spec 013 FR16a: the first check of a trip's dates compares with the listing row when it is the
+  same stay, else reports `first_read` ("First check of … for these dates").
+- Spec 012 FR1/FR3/FR6: `record_page_facts` also records API results without a page (title and
+  place as page text); `listing_render.fact_label` names keys in de/en; free notes show their text;
+  `show_value` gives German yes/no and decimals; "von einem Gruppenmitglied". An out-of-range house
+  number resolves to `Ambiguous` and is never matched by `fuzzy_listing`.
+- `free_text`: the `check` command's description gives "any news on the prices?" as an example.
+- User tests: `HouseRentalTracker/user_tests/BUGS.md` lists the 13 bugs found and their state;
+  new checks in scenarios 01, 05–08, 10, 14, 20; unit tests in `test_read_failures.py`.
+
 ## 2026-12-30 – Rental bot: the link is enough; Casamundo total price; real guest capacity
 
 ### For the groups

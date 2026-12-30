@@ -26,13 +26,22 @@ page says apart from what the bot added.
   listing file from the listing page: every fact the page states (for example
   bedrooms, beds, bathrooms, maximum guests, location or address, amenities,
   house rules, check-in and check-out times, price), each marked *from the
-  page* with the date it was read.
+  page* with the date it was read. A website read through an API without a
+  page (Casamundo) fills the file from what the API gave (bathrooms, total
+  price and its nights, location), and its title counts as page text for
+  amenities ("Sauna" in the title answers "is there a sauna?"). A failed read
+  changes nothing (2026-12-30).
 - **FR2** WHEN the watcher reads the listing page on any check THE SYSTEM SHALL
   refresh the facts marked *from the page*: changed values replace the old ones,
   new facts are added, and facts the page no longer states are removed.
 - **FR3** WHEN a chat member adds or corrects a fact about a listing ("note for
   house 3: 3 bedrooms, not 2") THE SYSTEM SHALL store it as a *group note* with
-  who added it and when, and confirm it in the chat.
+  who added it and when, and confirm it in the chat. The confirmation shows
+  the note in words, never an internal key: a free note as its own text
+  ("Note saved: fireplace broken"), a note about a known fact with that
+  fact's name ("Notiz gespeichert (max. Gäste): max. 8 Gäste"). A note for a
+  house number that does not exist ("Haus 7" with 3 houses) asks which
+  listing is meant and is never put on another house (2026-12-30).
   (A note that answers a trip requirement is stored under that requirement's
   fact and re-checks the house: spec 014 FR10.)
 - **FR4** WHEN a group note and a fact from the page cover the same thing THE
@@ -42,7 +51,10 @@ page says apart from what the bot added.
   SHALL do so and confirm it.
 - **FR6** WHEN a chat member asks what the bot knows about a listing THE SYSTEM
   SHALL show the whole listing file, each fact with its mark (*from the page*,
-  *group note*, *looked up*, *computed*) and date.
+  *group note*, *looked up*, *computed*) and date. Facts are named in the
+  chat's language ("Schlafzimmer", "Nächte im Preis", "Preis pro Nacht"), and
+  in German yes/no and decimals are German ("ja", "363,28 €"), in answers
+  and their sources as well (2026-12-30).
 - **FR7** WHEN a listing stops being tracked THE SYSTEM SHALL delete its listing
   file.
 

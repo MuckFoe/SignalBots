@@ -8,12 +8,12 @@ anna: ja
 # Casamundo's API does not say how many people the house takes.
   ~ ? mindestens 8 Gäste — unbekannt
 anna: Notiz Haus 1: max. 8 Gäste
-  ~ Notiz gespeichert
+  = Notiz gespeichert (max. Gäste): max. 8 Gäste
 anna: prüfe Sommer
   ~ ✓ mindestens 8 Gäste — 8
 # A note with two numbers is not read as the size: it stays a free note.
 ben: Notiz Haus 1: 3 Schlafzimmer für 8 Personen
-  ~ Notiz gespeichert: note:
+  = Notiz gespeichert: 3 Schlafzimmer für 8 Personen
 # English works too, and a later note replaces the earlier size.
 @chat group friends
 @setup dave en
@@ -22,7 +22,7 @@ dave: add for Ski https://www.casamundo.de/rental/950127ede8c77b30 2027-02-13 20
 dave: yes
   ~ ? at least 10 guests — unknown
 dave: note for house 1: sleeps 8
-  ~ Note saved: max_guests
+  = Note saved (max. guests): sleeps 8
 dave: check ski
   ~ ✗ at least 10 guests — 8 (group note)
 dave: note for house 1: up to 12 guests

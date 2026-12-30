@@ -23,8 +23,15 @@ anna: overview
   ~ Familienorientiertes Chalet mit Garten
   ~ stay: 2027-08-07 to 2027-08-21 · nights: 14 · guests: 8
   ~ availability: free
-  ~ price per night: €364,00
-  ~ total price: €5.085,97
-  ~ cleaning fee: €294,00
-@known the location line shows the page title when the site gives no place
+  ~ price per night: €364.00
+  ~ total price: €5,085.97
+  ~ cleaning fee: €294.00
+# Casamundo gives no place: the line says so instead of repeating the sales title.
+  ~ location: n/a
   !~ location: Familienorientiertes Chalet
+# What the API read goes into the listing file, so questions can use it.
+anna: what do you know about house 1?
+  ~ What I know about this listing
+  ~ bathrooms: 1 (listing page
+  ~ total price: 5085.97 (listing page
+  ~ nights in the price: 14 (listing page

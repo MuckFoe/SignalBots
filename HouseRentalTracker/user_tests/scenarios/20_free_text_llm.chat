@@ -10,12 +10,11 @@
 # A link in a sentence is an add, and the page names the house.
 anna: Schaut mal, das hier sieht super aus: https://www.casamundo.de/rental/950127ede8c77b30 für 8 Leute vom 7.8. bis 21.8.2027
   ~ Familienorientiertes Chalet mit Garten
-@known dates and guests written in the sentence are not used; the bot asks for them again
-  ~ hinzufügen?
-anna: 2027-08-07
-anna: 2027-08-21
-anna: 8
+# The stay in the sentence is used: straight to the confirmation.
+  ~ 'Familienorientiertes Chalet mit Garten' hinzufügen?
+  ~ 2027-08-07 bis 2027-08-21, Gäste: 8
 anna: ja
+  ~ ✅ Unterkunft hinzugefügt: Familienorientiertes Chalet mit Garten.
 ben: und das hier: https://haus-am-see.example/objekt/4711
   ~ Haus am See mit Steg
 ben: abbrechen
@@ -36,17 +35,19 @@ ben: Wie war euer Wochenende?
 carla: was beobachten wir gerade?
   ~ Familienorientiertes Chalet mit Garten
 ben: hat sich bei den Preisen was getan?
-@known the LLM takes this for chatter instead of "check"
-  ~ Änderung
+  ~ Keine Änderungen
 carla: wie viel kostet das Chalet pro Nacht?
-@known questions answer only from the listing file; a Casamundo listing has none, so the price the bot shows is "unknown"
-  ~ 364
+  ~ 363,28 €
+  ~ Preis pro Nacht
+  !~ calc|
+  !~ price_total
 ben: wie viele Badezimmer hat das Chalet?
-@known same: the bathroom count is known (1) but not in the listing file
+  ~ 1
   !~ Das weiß ich nicht
 anna: hat das Chalet eine Sauna?
-@known same: "Sauna" is in the Casamundo title, but no page text is kept
-  !~ Das weiß ich nicht
+  ~ ja
+  ~ sauna: ja (Inserat
+  !~ yes
 
 # Notes in plain words.
 anna: übrigens, beim Chalet ist der Kamin kaputt, hat die Vermieterin geschrieben
@@ -54,6 +55,8 @@ anna: übrigens, beim Chalet ist der Kamin kaputt, hat die Vermieterin geschrieb
   ~ Kamin
 ben: was wissen wir alles über das Chalet?
   ~ Kamin
+  ~ Badezimmer: 1
+  !~ note:
 
 # Trips in plain words.
 anna: lass uns eine Reise "Sommerurlaub" anlegen, 7. bis 21. August 2027, 8 Personen, Start in Freiburg

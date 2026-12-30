@@ -40,6 +40,9 @@ class ScraperAdapter(Protocol):
         ...
 
 
+UNREADABLE = "Website could not be read."
+
+
 def _request_json(url: str, params: dict | None = None) -> dict | None:
     headers = {
         "User-Agent": USER_AGENT,
@@ -185,8 +188,14 @@ class HomeToGoAdapter:
     }
 
     def matches(self, url: str) -> bool:
+        """A HomeToGo-family host and a HomeToGo rental id in the link.
+
+        fewo-direkt.de belongs to Vrbo now: its links (/ferienwohnung-ferienhaus/p1332801a)
+        carry no HomeToGo id, so they are read as a generic page.
+        """
         host = hostname(url)
-        return host in self.HOSTS or any(host.endswith(f".{known}") for known in self.HOSTS)
+        known = host in self.HOSTS or any(host.endswith(f".{h}") for h in self.HOSTS)
+        return known and extract_offer_id(url) is not None
 
     def scrape(
         self,
@@ -228,7 +237,9 @@ class HomeToGoAdapter:
         availability = _request_json(
             f"{base}/booking/checkout/availabilityCheck/{offer_id}",
             params,
-        ) or {}
+        )
+        if availability is None:  # no answer at all: the site is down or refused us
+            return ScrapeResult(title=title, error=UNREADABLE, read_failed=True)
         availability_content = availability.get("content") or {}
         available = availability_content.get("isAvailable")
         tracking = availability_content.get("pandaTracking") or {}
@@ -305,7 +316,7 @@ class JsonLdAdapter:
     ) -> ScrapeResult:
         html = _request_text(url)
         if not html:
-            return ScrapeResult(error="Could not fetch page.")
+            return ScrapeResult(error=UNREADABLE, read_failed=True)
 
         blocks = re.findall(
             r'<script[^>]+type="application/ld\+json"[^>]*>(.*?)</script>',
@@ -472,11 +483,14 @@ class ScraperRegistry:
                 if candidate.adapter_id == adapter_id:
                     adapter = candidate
                     break
-        if adapter is None:
+        if adapter is None or not adapter.matches(url):  # e.g. a fewo-direkt link saved as HomeToGo
             adapter = self.detect(url, scope_id)
         if adapter is None:
             return ScrapeResult(error="No scraper available for this URL.")
         result = adapter.scrape(url, check_in, check_out, guests)
+        if result.read_failed:  # nothing to give the LLM; it would only fetch the page again
+            result.nights = (check_out - check_in).days
+            return result
         result = self._llm_fill(result, url, check_in, check_out, guests)
         result.nights = (check_out - check_in).days
         if result.page_html and not result.page_text:

@@ -56,7 +56,8 @@ def _from_file(plan, file, lang, names) -> str:
     if len(keys) == 1:
         value = used[0].value
     else:
-        value = "; ".join(f"{k}: {next(f.value for f in used if f.fact_key == k)}" for k in keys)
+        value = "; ".join(f"{render.fact_label(k, lang) or k}: {next(f.value for f in used if f.fact_key == k)}"
+                          for k in keys)
     return render.render_answer(value, used, lang, names)
 
 
@@ -523,7 +524,7 @@ def handle_free_text(storage, scope_id, sender, text, lang, today: date | None =
                 return _no_such_note_text(intent.note or "", lang)
             with conn:
                 lf.remove_note(conn, scope_id, lid, found.fact_key)
-            return render.note_removed_text(found.fact_key, lang)
+            return render.note_removed_text(found.fact_key, lang, found.note_text)
         if intent.kind == "show_file":
             return render.render_file(lf.get_file(conn, scope_id, lid), lang, _names(storage, scope_id))
         return None

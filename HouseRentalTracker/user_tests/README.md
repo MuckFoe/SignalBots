@@ -65,7 +65,7 @@ Write the messages first, run with `-v` to see what the bot says, then add the
 `~` lines that matter. Check what a person would notice, such as names,
 prices and the question asked, not the whole text, so wording changes don't
 break every scenario. When the bot does something wrong that isn't fixed
-yet, write the expectation as it should be and put `@known <why>` above it.
+yet, write the expectation as it should be and put `@known <why>` above it. Bugs found this way, and what became of them, are listed in `BUGS.md`.
 
 To record a new real listing: fetch its pages once with curl, trim them to what
 the bot reads, put them under `fixtures/<site>/` and add a handler in

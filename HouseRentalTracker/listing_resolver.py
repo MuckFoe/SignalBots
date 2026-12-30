@@ -40,6 +40,7 @@ def resolve_listing(storage: Any, scope_id: str, listing_ref: Optional[str]) -> 
         idx = int(number)
         if 1 <= idx <= len(rows):
             return rows[idx - 1]
+        return Ambiguous(rows)  # "Haus 7" with 3 houses: there is no house 7, so ask
 
     for field in ("label", "title", "location_name"):
         exact = [r for r in rows if _norm(r[field]) == ref]
@@ -58,7 +59,7 @@ def fuzzy_listing(storage: Any, scope_id: str, listing_ref: Optional[str]) -> Op
     to confirm, so a near match is allowed but a tie is not.
     """
     ref = _norm(listing_ref)
-    if len(ref) < 3:
+    if len(ref) < 3 or _NUMBER.match(ref):  # a house number is exact or wrong, never "close"
         return None
     scored = []
     for row in storage.list_listings(scope_id):

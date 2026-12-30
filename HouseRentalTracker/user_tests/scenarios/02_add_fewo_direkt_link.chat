@@ -13,11 +13,13 @@ anna: 2027-06-19
 anna: 10
   ~ 'Geräumiges 4* Cocooning Chalet (Osenbach)' hinzufügen?
   ~ 2027-06-05 bis 2027-06-19, Gäste: 10
+# fewo-direkt is Vrbo now, not HomeToGo: the page itself is read.
+  ~ Webseite: fewo-direkt.de (Generic JSON-LD vacation rental)
 anna: ja
   = ✅ Unterkunft hinzugefügt: Geräumiges 4* Cocooning Chalet (Osenbach).
 anna: übersicht
   ~ Geräumiges 4* Cocooning Chalet (Osenbach)
   ~ fewo-direkt.de
   ~ Gäste: 10
-@known fewo-direkt (Vrbo) gives no price to a plain request; specs 011/015 work on it
+@known fewo-direkt loads its price with JavaScript; reading it needs the browser tiers of spec 015
   ~ Preis pro Nacht: 3

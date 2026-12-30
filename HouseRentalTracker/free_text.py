@@ -26,8 +26,8 @@ KINDS: dict[str, str] = {
     "show_file": "asks what is known about one named listing (asking what is tracked overall is command overview)",
     # a message that means one of the bot's plain commands but is not worded as one
     # spec 013 FR10: a link in the message means a new listing to track (the link is read from the text, not the model)
-    "add_listing": "asks the bot to track a new listing whose link is in the message (trips = the trips it is for, if named)",
-    "command": "wants one of the bot's commands: set command to overview (list of listings/trips), stats (own stats), check (look for changes now), websites (supported sites), history (price history of listing_ref) or help",
+    "add_listing": "asks the bot to track a new listing whose link is in the message (trips = the trips it is for, if named; start, end and guests = the stay the message gives, if any)",
+    "command": "wants one of the bot's commands: set command to overview (list of listings/trips), stats (own stats), check (look for changes now; also a question whether prices or availability changed, e.g. \"any news on the prices?\", \"hat sich bei den Preisen was getan?\"), websites (supported sites), history (price history of listing_ref) or help",
     # spec 013: trips (a trip is a named holiday with dates, guests and a start address)
     "trip_new": "creates a trip (trip = its name; optional start/end dates, guests, address)",
     "trip_change": "changes a trip (trip = existing name; any of new_name, start+end, guests, address)",

@@ -36,7 +36,7 @@ class RenderAnswerTests(unittest.TestCase):
         self.assertIn("looked up", out)
         self.assertIn("OSRM", out)
         self.assertIn("computed", out)
-        self.assertIn("price_total=1200", out)
+        self.assertIn("from total price 1200, max. guests 4", out)
 
     def test_page_only(self):
         out = r.render_answer("6", [F("page", "max_guests", "6")], "de", NAMES)
@@ -54,8 +54,9 @@ class RenderFileTests(unittest.TestCase):
                  F("looked_up", "place_info", "nice", source="Wikipedia"),
                  F("computed", "calc|x", "7", basis=[("beds", "5")])]
         out = r.render_file(facts, "en", NAMES)
-        for s in ("bedrooms", "beds", "place_info", "calc|x", "2026-12-01"):
+        for s in ("bedrooms", "beds", "about the place", "calc|x", "2026-12-01"):  # an unknown key stays as is
             self.assertIn(s, out)
+        self.assertNotIn("place_info", out)
         for m in ("page", "group note", "looked up", "computed"):
             self.assertIn(m, out)
 
@@ -88,6 +89,42 @@ class FixedTextTests(unittest.TestCase):
         for t in (r.cannot_lookup_text("de"), r.note_changed_text("a", "1", "2", "de")):
             for ascii_form in ("spaeter", "geaendert", "weiss"):
                 self.assertNotIn(ascii_form, t)
+
+
+
+class NoInternalKeysTests(unittest.TestCase):
+    def test_free_note_shows_only_its_text(self):
+        self.assertEqual(r.note_saved_text("note:kamin_ist_kaputt", "Kamin ist kaputt", "de"),
+                         "Notiz gespeichert: Kamin ist kaputt")
+        self.assertEqual(r.note_removed_text("note:kamin_ist_kaputt", "de", "Kamin ist kaputt"),
+                         "Notiz entfernt: Kamin ist kaputt")
+        out = r.render_file([F("note", "note:kamin_ist_kaputt", "Kamin ist kaputt", author="m1")], "de", {})
+        self.assertNotIn("note:", out)
+        self.assertIn("von einem Gruppenmitglied", out)
+
+    def test_keys_have_names_in_both_languages(self):
+        self.assertEqual(r.note_saved_text("max_guests", "max. 8 Gäste", "de"),
+                         "Notiz gespeichert (max. Gäste): max. 8 Gäste")
+        self.assertEqual(r.fact_label("amenity:ski_room", "en"), "ski room")
+        self.assertEqual(r.fact_label("drive_time|from=munich", "de"), "Fahrzeit ab munich")
+        self.assertEqual(r.fact_label("rule:pets", "de"), "Haustiere")
+        out = r.render_file([F("page", "price_nights", "7"), F("page", "bedrooms", "4")], "de")
+        self.assertIn("Nächte im Preis: 7", out)
+        self.assertIn("Schlafzimmer: 4", out)
+
+
+class ValuesInTheChatsLanguageTests(unittest.TestCase):
+    def test_german_yes_no_and_decimals(self):
+        self.assertEqual(r.show_value("yes", "de"), "ja")
+        self.assertEqual(r.show_value("363.28 €", "de"), "363,28 €")
+        self.assertEqual(r.show_value("yes", "en"), "yes")
+        out = r.render_answer("363.28 €", [F("computed", "calc|price_per_night", "363.28 €",
+                                             basis=[("price_total", "5085.97"), ("price_nights", "14")])], "de")
+        self.assertIn("363,28 €", out)
+        self.assertIn("Preis pro Nacht: 363,28 €", out)
+        self.assertIn("aus Gesamtpreis 5085,97, Nächte im Preis 14", out)
+        self.assertNotIn("calc|", out)
+        self.assertNotIn("price_total", out)
 
 
 if __name__ == "__main__":

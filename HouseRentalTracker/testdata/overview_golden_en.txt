@@ -4,9 +4,9 @@
    - website: example.com
    - stay: 2027-07-01 to 2027-07-08 · nights: 7 · guests: 4
    - availability: free
-   - price per night: €100,00
-   - total price: €700,00
-   - cleaning fee: €50,00
+   - price per night: €100.00
+   - total price: €700.00
+   - cleaning fee: €50.00
    - location: Alps
    - drive from Stuttgart: 95 min / 120.5 km
    - bedrooms/bathrooms: 3/1.5
@@ -19,7 +19,7 @@
    - stay: 2027-07-01 to 2027-07-08 · nights: 7 · guests: 4
    - availability: free
    - price per night: n/a
-   - total price: €1.200,00
+   - total price: €1,200.00
    - cleaning fee: n/a
    - location: n/a
    - drive from Stuttgart: n/a
@@ -33,7 +33,7 @@
    - stay: 2027-07-01 to 2027-07-08 · nights: 7 · guests: 4
    - availability: free
    - price per night: n/a
-   - total price: €1.200,00
+   - total price: €1,200.00
    - cleaning fee: n/a
    - location: n/a
    - drive from Stuttgart: n/a
@@ -47,7 +47,7 @@
    - stay: 2027-07-01 to 2027-07-08 · nights: 7 · guests: 4
    - availability: free
    - price per night: n/a
-   - total price: €1.200,00
+   - total price: €1,200.00
    - cleaning fee: n/a
    - location: n/a
    - drive from Stuttgart: n/a

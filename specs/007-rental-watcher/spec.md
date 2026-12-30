@@ -29,7 +29,10 @@ availability changes.
   check, an error page, just the site's name) does the bot ask for a name,
   with the host as suggestion, as before.
 - **FR3** — Every http(s) link is accepted. The HomeToGo family (HomeToGo,
-  Casamundo, fewo-direkt, …) is read through its API, and any other page as a
+  Casamundo, …) is read through its API when the link holds an offer id
+  (`/rental/<id>`); a link without one (fewo-direkt's `p1332801a` pages) is
+  read as a generic page, also when an older rental stored the API reader
+  (fixed 2026-12-30; before, such links got "Unknown error"). Any other page as a
   generic page (schema.org JSON-LD, then the LLM reader of spec 008). A website
   added with `add website <domain>` is listed under `websites` for the group
   that added it only, and read as a generic page. A text that is not a link
@@ -47,16 +50,30 @@ availability changes.
   2026-12-30: until then every scraper stored the searched guests as the
   capacity, so "at least N guests" was met by any search for N. Those stored
   capacities were dropped once at the first start after the fix).
+  Dates can be written `2027-08-07` or the German way `7.8.2027`, `07.08.2027`,
+  `7.8.27` (2026-12-30). An add in plain words with a stay in the sentence
+  ("für 8 Leute vom 7.8. bis 21.8.2027") uses those dates and guests and goes
+  straight to the confirmation.
 - **FR5** — `overview` (also `list`, `status`) shows every rental of the group
   with stay, nights, guests, availability, prices, cleaning fee, location,
-  drive time, rooms, rating, last checked and last changed.
+  drive time, rooms, rating, last checked and last changed. Location is only
+  the place the website names, never the rental's title; unknown shows as
+  "n/a" / "k.A." (2026-12-30). Prices are written the chat's way: `€5,085.97`
+  in English, `5.085,97 €` in German.
 - **FR6** — Scheduled check: at each time in `POLL_TIMES` (container clock,
   UTC; deployed `02:00`, code default `08:00,20:00`) every active rental of
   every group is read again, once per time slot.
 - **FR7** — A change in availability, price per night, total, currency or
   cleaning fee is stored in the rental's history and announced to the rental's
   group: "Change for '<name>'" with availability, price per night and total.
-  Nothing is sent if nothing changed.
+  Nothing is sent if nothing changed. A website that cannot be read (no
+  answer, an error page, a page that does not load) is no change: the last
+  known values, the history and "last checked" stay as they were, and the next
+  good read compares with them. After 3 failed reads in a row the group gets
+  one notice ("could not be read 3 times in a row … remove <name>"), then
+  nothing more until a read works again. A `check` by hand says per rental
+  that its website could not be read right now. (Built 2026-12-30. Before,
+  an outage was announced as "booked", and again when the site came back.)
 - **FR8** — `check` / `prüfen` / `jetzt prüfen` (also `admin check`) reads
   this group's rentals now and answers with their changes, or "No changes
   found". Other groups' rentals are left for the nightly run. (Built
@@ -112,7 +129,9 @@ availability changes.
 - **FR6** — With `POLL_TIMES=02:00`, rentals are read once between 02:00 and
   02:01 UTC, and not again in the same minute after a restart.
 - **FR7** — A total price going from 1200 to 1100 sends one change message to
-  that group and adds one history row.
+  that group and adds one history row. A site that is down for one check
+  sends nothing and the overview still shows the last values; down for 3
+  checks sends one notice; back up with the same values sends nothing.
 - **FR8** — `check` with no changes returns "No changes found". A `check` in
   group A reads none of group B's rentals.
 - **FR9** — `remove Haus am See` removes it from `overview`.

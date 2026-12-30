@@ -79,5 +79,8 @@ anna: trip zuordnen 2 Ostern
   ~ ✓ mindestens 4 Gäste — 6 (Inserat)
 @site haus-am-see price 150
 @scheduled-check
-@known open question: a house's first check for a trip's dates only sets the baseline, so a price change before it is never announced
+# Nothing was read for the Easter dates before: the first check tells what they cost.
+  push ~ Erste Prüfung von 'Haus am See mit Steg' für diese Daten
   push ~ 150,00 €
+@scheduled-check
+  push none

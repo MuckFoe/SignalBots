@@ -28,6 +28,11 @@ def _num(value) -> str | None:
     return str(int(number)) if number == int(number) else str(number)
 
 
+def result_facts(result) -> dict[str, str]:
+    """The facts a scrape result itself states (no page needed)."""
+    return _from_result(result)
+
+
 def _from_result(result) -> dict[str, str]:
     facts: dict[str, str] = {}
     if result is None:

@@ -5,27 +5,28 @@
 anna: hinzufügen https://haus-am-see.example/objekt/4711 2027-07-03 2027-07-10 6
 anna: ja
 anna: Notiz Haus 1: Kamin ist kaputt
-  ~ Notiz gespeichert
-  ~ Kamin ist kaputt
-@known the note's internal key shows in the reply
+  = Notiz gespeichert: Kamin ist kaputt
   !~ note:
 ben: note for house 1: the owner answers fast on WhatsApp
   ~ the owner answers fast on WhatsApp
 anna: was weißt du über Haus 1?
   ~ Das weiß ich zu diesem Inserat
-  ~ bedrooms: 4 (Inserat
-  ~ location: Titisee-Neustadt
+  ~ Schlafzimmer: 4 (Inserat
+  ~ Ort: Titisee-Neustadt
+  ~ max. Gäste: 6 (Inserat
+  !~ note:
+  !~ max_guests
   ~ Kamin ist kaputt (Gruppennotiz
   ~ the owner answers fast on WhatsApp
-@known German grammar: "von ein Gruppenmitglied" should be "von einem Gruppenmitglied"
-  !~ von ein Gruppenmitglied
+  ~ von einem Gruppenmitglied
 anna: lösche die Notiz Kamin für Haus 1
-  ~ Notiz entfernt
+  = Notiz entfernt: Kamin ist kaputt
 anna: was weißt du über Haus 1?
   !~ Kamin ist kaputt
   ~ the owner answers fast on WhatsApp
 # There is only one house: "Haus 7" does not exist.
 anna: Notiz Haus 7: gibt es nicht
-@known a note for a house number that does not exist is offered for house 1 instead
+  ~ Welches Inserat meinst du?
   !~ Haus am See mit Steg
-anna: nein
+anna: was weißt du über Haus 1?
+  !~ gibt es nicht

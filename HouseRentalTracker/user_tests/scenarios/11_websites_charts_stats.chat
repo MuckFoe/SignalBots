@@ -20,9 +20,9 @@ anna: yes
 @site haus-am-see price 170
 @scheduled-check
 anna: history Haus am See mit Steg
-  ~ €170,00
-  ~ €200,00
-  ~ €180,00
+  ~ €170.00
+  ~ €200.00
+  ~ €180.00
 anna: overview chart
   ~ chart attachment
 anna: overview chart night

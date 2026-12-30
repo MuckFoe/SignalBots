@@ -21,12 +21,18 @@ anna: ja
   push ~ Verfügbarkeit: belegt
 @site casamundo available yes
 @site casamundo price 349
+# The site is down for one check: nobody hears "unknown", the last values stay.
 @site casamundo down
 @scheduled-check
-@known a site that is down for one check is announced as "unknown", then again as free
   push none
+ben: übersicht
+  ~ Verfügbarkeit: belegt
+ben: prüfen
+  ~ ließ sich gerade nicht lesen
+  !~ unbekannt
 @site casamundo up
 @scheduled-check
+  push ~ Verfügbarkeit: frei
   push ~ 349,00 €
 ben: verlauf Familienorientiertes Chalet mit Garten
   ~ Verlauf von 'Familienorientiertes Chalet mit Garten'
@@ -36,3 +42,20 @@ ben: verlauf Familienorientiertes Chalet mit Garten
 ben: übersicht
   ~ Preis pro Nacht: 349,00 €
   ~ Reinigungsgebühr: 294,00 €
+
+# Down for three checks in a row: one notice, then quiet; back up: no notice, just news.
+@site casamundo down
+@scheduled-check
+  push none
+@scheduled-check
+  push none
+@scheduled-check
+  push ~ ließ sich bei den letzten 3 Prüfungen nicht lesen
+  push ~ entfernen Familienorientiertes Chalet mit Garten
+@scheduled-check
+  push none
+ben: übersicht
+  ~ Preis pro Nacht: 349,00 €
+@site casamundo up
+@scheduled-check
+  push none

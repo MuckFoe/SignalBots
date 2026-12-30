@@ -87,5 +87,20 @@ class CapacityNoteTest(unittest.TestCase):
         self.assertEqual(lq._note_key("sleeps 8"), "max_guests")
 
 
+class FewoRoutingTest(unittest.TestCase):
+    FEWO = "https://www.fewo-direkt.de/ferienwohnung-ferienhaus/p1332801a"
+
+    def test_vrbo_link_is_a_generic_page(self):
+        registry = scrapers.ScraperRegistry()
+        self.assertEqual(registry.detect(self.FEWO).adapter_id, "json_ld")
+        self.assertEqual(registry.detect("https://www.casamundo.de/rental/950127ede8c77b30").adapter_id, "hometogo")
+
+    def test_listing_saved_as_hometogo_is_read_as_a_page(self):
+        with mock.patch("scrapers._request_text", return_value=_page({"occupancy": {"value": 10}})) as page:
+            result = scrapers.ScraperRegistry().scrape(self.FEWO, D1, D2, 10, adapter_id="hometogo")
+        page.assert_called()
+        self.assertEqual(result.guests_max, 10)
+
+
 if __name__ == "__main__":
     unittest.main()

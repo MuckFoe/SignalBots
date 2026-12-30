@@ -18,11 +18,18 @@ def hostname(url: str) -> str:
 
 
 def parse_date(text: str) -> date | None:
+    """2027-08-07, or the German way: 7.8.2027, 07.08.2027, 7.8.27."""
     cleaned = text.strip()
-    match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", cleaned)
-    if not match:
-        return None
-    year, month, day = map(int, match.groups())
+    match = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", cleaned)
+    if match:
+        year, month, day = map(int, match.groups())
+    else:
+        match = re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})", cleaned)
+        if not match:
+            return None
+        day, month, year = map(int, match.groups())
+        if year < 100:
+            year += 2000
     try:
         return date(year, month, day)
     except ValueError:
@@ -41,9 +48,10 @@ def format_money(amount: float | None, currency: str = "EUR", language: str = "e
     if amount is None:
         return "n/a" if language == "en" else "k.A."
     symbol = "€" if currency.upper() == "EUR" else currency
-    formatted = f"{amount:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    if language == "de":
+    if language == "de":  # 5.085,97 €
+        formatted = f"{amount:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
         return f"{formatted} {symbol}".strip()
+    formatted = f"{amount:,.2f}"  # €5,085.97
     return f"{symbol}{formatted}" if symbol == "€" else f"{formatted} {symbol}"
 
 

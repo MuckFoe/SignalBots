@@ -217,6 +217,7 @@ class Storage:
                 """
             )
             self._ensure_column(conn, "listings", "added_by", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "listings", "failed_reads", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_dialogue_columns(conn, "pending_listing_adds")
             listing_facts.ensure_schema(conn)
             trip_store.ensure_schema(conn)
@@ -737,6 +738,24 @@ class Storage:
                 )
             conn.commit()
         return changed
+
+    def count_read(self, listing_id: int, failed: bool, error: str | None = None) -> int:
+        """Failed reads in a row of this listing, after this one (0 after a good read).
+
+        A failed read changes nothing else: the values and "last checked" stay as the
+        last good read left them.
+        """
+        with self._connect() as conn:
+            if failed:
+                conn.execute(
+                    "UPDATE listings SET failed_reads = failed_reads + 1, scrape_error = ? WHERE id = ?",
+                    (error, listing_id),
+                )
+            else:
+                conn.execute("UPDATE listings SET failed_reads = 0 WHERE id = ?", (listing_id,))
+            row = conn.execute("SELECT failed_reads FROM listings WHERE id = ?", (listing_id,)).fetchone()
+            conn.commit()
+        return int(row["failed_reads"]) if row else 0
 
     def get_poll_state(self) -> dict[str, str]:
         with self._connect() as conn:
