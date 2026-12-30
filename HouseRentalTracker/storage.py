@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, List, Optional
+from zoneinfo import ZoneInfo
 
 from scrape_types import NOTIFY_CHANGE_FIELDS, TRACKED_FIELDS, ScrapeResult
 from dialogue_utils import STALE_STEP, dialogue_ttl_minutes, is_dialogue_stale
@@ -16,6 +17,25 @@ import scope_migration
 import trip_store
 
 _IN_SCOPE = "scope_id = ?"
+
+BERLIN = ZoneInfo("Europe/Berlin")
+READS_KEEP_DAYS = 30
+SITE_STATE_FIELDS = ("tier3_until", "stopped_day", "paused_at", "paused_note", "resumed_at")
+
+
+def _utc_iso(moment: datetime | None) -> str | None:
+    """`reads` times are UTC ISO strings, so they sort and compare as text. Naive means UTC."""
+    if moment is None:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def _berlin_day_bounds(day: date) -> tuple[str, str]:
+    start = datetime.combine(day, time(), tzinfo=BERLIN)
+    end = datetime.combine(day + timedelta(days=1), time(), tzinfo=BERLIN)
+    return _utc_iso(start), _utc_iso(end)
 
 # No member names are kept here, so nothing can be claimed after a move; the
 # person completing the move becomes admin of the new group.
@@ -213,6 +233,36 @@ class Storage:
                     usage_count INTEGER NOT NULL DEFAULT 0,
                     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
                     PRIMARY KEY(scope_id, sender, command_key)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS reads (
+                    id INTEGER PRIMARY KEY,
+                    at TEXT NOT NULL,
+                    site TEXT NOT NULL,
+                    listing_id INTEGER,
+                    check_in TEXT,
+                    nights INTEGER,
+                    tier INTEGER,
+                    loaded INTEGER NOT NULL DEFAULT 0,
+                    outcome TEXT NOT NULL,
+                    not_before TEXT,
+                    on_demand INTEGER NOT NULL DEFAULT 0
+                )
+                """
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS reads_site_at ON reads (site, at)")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS site_state (
+                    site TEXT PRIMARY KEY,
+                    tier3_until TEXT,
+                    stopped_day TEXT,
+                    paused_at TEXT,
+                    paused_note TEXT,
+                    resumed_at TEXT
                 )
                 """
             )
@@ -771,6 +821,112 @@ class Storage:
                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
                 """,
                 (key, value),
+            )
+            conn.commit()
+
+    # Spec 015: one `reads` row per check (FR10); rows with loaded = 1 are the cap ledger.
+    def add_read(
+        self,
+        at: datetime,
+        site: str,
+        outcome: str,
+        listing_id: int | None = None,
+        check_in: str | None = None,
+        nights: int | None = None,
+        tier: int | None = None,
+        loaded: bool = False,
+        not_before: datetime | None = None,
+        on_demand: bool = False,
+    ) -> int:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO reads (
+                    at, site, listing_id, check_in, nights, tier, loaded, outcome, not_before, on_demand
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    _utc_iso(at), site, listing_id, check_in, nights, tier,
+                    1 if loaded else 0, outcome, _utc_iso(not_before), 1 if on_demand else 0,
+                ),
+            )
+            conn.commit()
+            return int(cursor.lastrowid)
+
+    def list_reads(self, site: str | None = None, since: datetime | None = None) -> List[sqlite3.Row]:
+        clauses, params = [], []
+        if site is not None:
+            clauses.append("site = ?")
+            params.append(site)
+        if since is not None:
+            clauses.append("at >= ?")
+            params.append(_utc_iso(since))
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as conn:
+            return conn.execute(f"SELECT * FROM reads {where} ORDER BY at ASC, id ASC", params).fetchall()
+
+    def last_load_at(self, site: str, tier: int) -> datetime | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT MAX(at) AS at FROM reads WHERE site = ? AND tier = ? AND loaded = 1",
+                (site, tier),
+            ).fetchone()
+        return datetime.fromisoformat(row["at"]) if row and row["at"] else None
+
+    def count_loads(self, site: str, tier: int, day: date) -> int:
+        """Loads (loaded = 1) on `site` with `tier` during the Berlin calendar day `day`."""
+        start, end = _berlin_day_bounds(day)
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS c FROM reads
+                WHERE site = ? AND tier = ? AND loaded = 1 AND at >= ? AND at < ?
+                """,
+                (site, tier, start, end),
+            ).fetchone()
+        return int(row["c"])
+
+    def refused_tier3_days(self, site: str, since: datetime) -> List[date]:
+        """Distinct Berlin days, oldest first, with a tier-3 'refused' row at or after `since`."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT at FROM reads WHERE site = ? AND tier = 3 AND outcome = 'refused' AND at >= ?",
+                (site, _utc_iso(since)),
+            ).fetchall()
+        return sorted({datetime.fromisoformat(row["at"]).astimezone(BERLIN).date() for row in rows})
+
+    def prune_reads(self, now: datetime) -> int:
+        """Delete `reads` rows older than 30 days before `now`; returns how many went."""
+        cutoff = _utc_iso(now - timedelta(days=READS_KEEP_DAYS))
+        with self._connect() as conn:
+            cursor = conn.execute("DELETE FROM reads WHERE at < ?", (cutoff,))
+            conn.commit()
+            return cursor.rowcount
+
+    def get_site_state(self, site: str) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM site_state WHERE site = ?", (site,)).fetchone()
+        if row is None:
+            return {"site": site, **{field: None for field in SITE_STATE_FIELDS}}
+        return {key: row[key] for key in row.keys()}
+
+    def update_site_state(self, site: str, **fields: str | None) -> None:
+        """Set only the given site_state columns (None clears one); the others keep their value."""
+        unknown = set(fields) - set(SITE_STATE_FIELDS)
+        if unknown:
+            raise ValueError(f"unknown site_state fields: {sorted(unknown)}")
+        if not fields:
+            return
+        columns = list(fields)
+        assignments = ", ".join(f"{column} = excluded.{column}" for column in columns)
+        with self._connect() as conn:
+            conn.execute(
+                f"""
+                INSERT INTO site_state (site, {", ".join(columns)})
+                VALUES (?, {", ".join("?" for _ in columns)})
+                ON CONFLICT(site) DO UPDATE SET {assignments}
+                """,
+                (site, *[fields[column] for column in columns]),
             )
             conn.commit()
 

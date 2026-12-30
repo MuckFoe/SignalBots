@@ -10,6 +10,7 @@ from typing import Dict, Optional
 from dotenv import load_dotenv
 from flask import Flask, request
 
+import operator_alert
 from bot_registry import runtime_bot_id
 from commands import (
     format_change_message,
@@ -40,6 +41,8 @@ POLL_TIMES = os.getenv("POLL_TIMES", "08:00,20:00").strip()
 
 if not SIGNAL_BOT_NUMBER:
     raise RuntimeError("SIGNAL_BOT_NUMBER is required in environment variables.")
+
+operator_alert.warn_if_unconfigured()
 
 storage = Storage(DATABASE_PATH)
 registry = ScraperRegistry()
