@@ -37,6 +37,11 @@ KINDS: dict[str, str] = {
     "trip_unassign": "takes a listing out of a trip (listing_ref, trip)",
     "trip_move": "moves a listing from one trip to another (listing_ref, trip = the trip it leaves or null, trips = [the trip it joins])",
     "trip_answer": "answers the bot's question which trip a new listing is for (trips, or no_trip true)",
+    # spec 014: trip settings and requirements (requirement and condition copied as written)
+    "trip_settings": "asks for the settings of one trip: guests, dates, address, requirements (trip)",
+    "trip_require": "adds or replaces a requirement of a trip, e.g. needs a sauna, at least 5 bedrooms (trip, requirement, condition)",
+    "trip_unrequire": "removes a requirement from a trip (trip, requirement)",
+    "trip_check": "asks to check a trip's houses against its requirements (trip), or why one house does (not) meet one requirement (trip, listing_ref, requirement)",
 }
 
 # Read-only commands the model may pick (spec 012 FR17). Nothing that changes data.
@@ -62,6 +67,9 @@ class Intent:
     skip_months: tuple[int, ...] = ()  # months 1-12 an open window leaves out
     command: str | None = None
     url: str | None = None  # add_listing: the link as the member wrote it
+    # spec 014 requirement fields, copied as written (requirement_parse reads the condition)
+    requirement: str | None = None
+    condition: str | None = None
     explicit: bool = False  # matched by a fixed pattern, not interpreted by the model
 
 
@@ -116,7 +124,9 @@ def _messages(message: str, chat_lang: str, context: Context | None = None) -> l
     if context is not None:
         system += (
             "\nTrip kinds may add: \"trip\" (one trip name), \"trips\" (list of trip names), \"new_name\", "
-            "\"start\" and \"end\" (yyyy-mm-dd; for a vague period like \"sometime in 2027\" the first and last day of it, plus \"skip_months\": the month numbers 1-12 the member rules out, e.g. [5,6,7] for \"not May, June, July\"), \"guests\" (number), \"address\", \"no_trip\" (true). "
+            "\"start\" and \"end\" (yyyy-mm-dd; for a vague period like \"sometime in 2027\" the first and last day of it, plus \"skip_months\": the month numbers 1-12 the member rules out, e.g. [5,6,7] for \"not May, June, July\"), \"guests\" (number), \"address\", \"no_trip\" (true), "
+            "\"requirement\" (the requirement's name as the member wrote it, e.g. \"Sauna\", \"bedrooms\"), "
+            "\"condition\" (the rest of the requirement as written, e.g. \"at least 5\"; null for a plain yes/no need). "
             "Trip names may be written in another language than the chat's: pick the matching name from the "
             "chat's trips below, exactly as written there. For a trip that is not listed, still write the name the "
             "member used: the bot creates it after asking."
@@ -168,6 +178,7 @@ def _intent(data: object) -> Intent | None:
         skip_months=tuple(sorted({m for m in (data.get("skip_months") if isinstance(data.get("skip_months"), list) else [])
                                   if isinstance(m, int) and not isinstance(m, bool) and 1 <= m <= 12})),
         command=command if data["kind"] == "command" else None,
+        requirement=_opt_str(data.get("requirement")), condition=_opt_str(data.get("condition")),
     )
 
 

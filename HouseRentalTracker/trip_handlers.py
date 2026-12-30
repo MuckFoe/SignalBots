@@ -1,6 +1,10 @@
 """Trip handlers (spec 013, FR1-FR5, FR7, FR8, FR20): one step per intent
 between the parser and the trip store, replies in the chat language.
 
+Spec 014 (FR1-FR6, FR9, FR11-FR13, FR16, FR18, FR22): settings, add/replace/
+remove a requirement (with the re-check of every house), check and why, and the
+result lines when a house goes into a trip that has requirements.
+
 `handle_trip_intent` takes a parsed intent. A delete only asks and writes
 `pending_trip_delete`; `handle_pending_trip_delete` consumes the next message.
 """
@@ -10,9 +14,13 @@ import re
 from datetime import datetime, timedelta
 from typing import Callable, Optional
 
+import requirement_check as rc
+import requirement_parse
+import requirement_render as rr
+import requirement_store as rs
 import trip_store as ts
-from trip_parse import (Clarify, TripAssign, TripCreate, TripDelete, TripMove, TripUnassign,
-                        TripUpdate, TripsList)
+from trip_parse import (Clarify, TripAssign, TripCheck, TripCreate, TripDelete, TripMove, TripRequire,
+                        TripSettings, TripUnassign, TripUnrequire, TripUpdate, TripsList)
 from utils import format_date
 
 _TEXTS = {
@@ -159,7 +167,7 @@ def _create(conn, scope_id, intent: TripCreate, lang, geocode) -> str:
     return reply
 
 
-def _update(conn, scope_id, intent: TripUpdate, lang, geocode) -> str:
+def _update(conn, scope_id, intent: TripUpdate, lang, geocode, storage=None) -> str:
     trip = ts.resolve_trip(conn, scope_id, intent.trip)
     if not isinstance(trip, ts.Trip):
         return _unknown_trip(conn, scope_id, lang, intent.trip)
@@ -182,6 +190,10 @@ def _update(conn, scope_id, intent: TripUpdate, lang, geocode) -> str:
     reply = _t(lang, "updated", name=res.name, details=_details(lang, res))
     if intent.address and not _set_geo(conn, scope_id, res.id, intent.address, geocode):
         reply += _t(lang, "geo_missing", address=intent.address)
+    if set(kw) - {"name"} and storage is not None:
+        # FR20: guests, start address, dates or window changed; a rename alone re-checks nothing.
+        alert = rc.recheck_after_trip_change(storage, scope_id, res, lookups_ok=True, lang=lang)
+        reply = _with_block(reply, alert)
     return reply
 
 
@@ -219,7 +231,8 @@ def _assign(storage, conn, scope_id, intent: TripAssign, lang) -> str:
             return _unknown_trip(conn, scope_id, lang, name)
         trips.append(t)
     ts.add_to_trips(conn, scope_id, row["id"], [t.id for t in trips])
-    return _t(lang, "assigned", label=row["label"], trips=", ".join(t.name for t in trips))
+    reply = _t(lang, "assigned", label=row["label"], trips=", ".join(t.name for t in trips))
+    return _with_block(reply, _added_block(storage, conn, scope_id, row["id"], trips, lang))
 
 
 def _unassign(storage, conn, scope_id, intent: TripUnassign, lang) -> str:
@@ -251,11 +264,13 @@ def _move(storage, conn, scope_id, intent: TripMove, lang) -> str:
                       ref=intent.listing, first=current[0].name, dst=dst.name)
         if not current:  # in no trip, or only in the target: it just ends up in the target
             ts.add_to_trips(conn, scope_id, row["id"], [dst.id])
-            return _t(lang, "assigned", label=row["label"], trips=dst.name)
+            reply = _t(lang, "assigned", label=row["label"], trips=dst.name)
+            return _with_block(reply, _added_block(storage, conn, scope_id, row["id"], [dst], lang))
         src = current[0]
     if not ts.move_between(conn, scope_id, row["id"], src.id, dst.id):
         return _t(lang, "not_in_trip", label=row["label"], trip=src.name)
-    return _t(lang, "moved", label=row["label"], src=src.name, dst=dst.name)
+    reply = _t(lang, "moved", label=row["label"], src=src.name, dst=dst.name)
+    return _with_block(reply, _added_block(storage, conn, scope_id, row["id"], [dst], lang))
 
 
 def _clarify(intent: Clarify, lang) -> str:
@@ -264,6 +279,134 @@ def _clarify(intent: Clarify, lang) -> str:
     if intent.candidates:
         return _t(lang, "clarify", cands=", ".join(str(c) for c in intent.candidates))
     return _t(lang, "clarify_empty")
+
+
+# spec 014: settings and requirements ----------------------------------------
+
+_GUEST_NAMES = frozenset({"guests", "guest", "gäste", "gast", "gaeste", "people", "personen"})
+
+
+def _numbered(storage, scope_id: str, row) -> dict:
+    """The listing row with ``idx``, its number in the full list (as the overview numbers houses)."""
+    for n, r in enumerate(storage.list_listings(scope_id), start=1):
+        if r["id"] == row["id"]:
+            return dict(row, idx=n)
+    return dict(row)
+
+
+def _recheck_block(storage, scope_id: str, trip: ts.Trip, lang: str) -> str:
+    """FR12: every house of the trip re-checked, changed ones per house, the rest in one line."""
+    changed, unchanged = [], []
+    for row, results, diff in rc.check_trip(storage, scope_id, trip, lookups_ok=True):
+        house = _numbered(storage, scope_id, row)
+        if diff:
+            changed.append((house, results))
+        else:
+            unchanged.append(house)
+    return rr.recheck_text(trip.name, changed, unchanged, lang)
+
+
+def _with_block(reply: str, block: str) -> str:
+    return f"{reply}\n\n{block}" if block else reply
+
+
+def _added_block(storage, conn, scope_id: str, listing_id: int, trips: list, lang: str) -> str:
+    """FR11: the result lines for a house just put into ``trips``; only trips with
+    requirements (a guest count counts) get lines, '' when none has any. Asks nothing,
+    never loads the page; a geocode or route lookup is fine (a member's action)."""
+    blocks, row = [], None
+    for trip in trips:
+        if not rs.effective(conn, scope_id, trip):
+            continue
+        if row is None:
+            row = conn.execute("SELECT * FROM listings WHERE id = ? AND scope_id = ?",
+                               (listing_id, scope_id)).fetchone()
+            if row is None:
+                return ""
+        results = rc.check_house(storage, conn, scope_id, trip, row, lookups_ok=True)
+        block = rr.house_added_text(trip.name, results, lang)
+        if block:
+            blocks.append(block)
+    return "\n\n".join(blocks)
+
+
+def _settings(conn, scope_id, intent: TripSettings, lang) -> str:
+    trip = ts.resolve_trip(conn, scope_id, intent.trip)
+    if not isinstance(trip, ts.Trip):
+        return _unknown_trip(conn, scope_id, lang, intent.trip)
+    return rr.settings_text(trip, rs.effective(conn, scope_id, trip), lang)
+
+
+def _require(storage, conn, scope_id, intent: TripRequire, lang) -> str:
+    trip = ts.resolve_trip(conn, scope_id, intent.trip)
+    if not isinstance(trip, ts.Trip):
+        return _unknown_trip(conn, scope_id, lang, intent.trip)
+    cond = requirement_parse.parse_condition(intent.name, intent.condition, lang)
+    if isinstance(cond, requirement_parse.FlightTime):
+        return rr.flight_time_text(lang)
+    if not isinstance(cond, requirement_parse.Condition):  # FR5: ask, store nothing
+        written = f"{intent.name}: {intent.condition}" if intent.condition else intent.name
+        return rr.unreadable_text(written, lang)
+    new, old = rs.put(conn, scope_id, trip.id, intent.name, cond)
+    reply = rr.added_text(trip.name, new, lang, replaced=old)
+    return _with_block(reply, _recheck_block(storage, scope_id, trip, lang))
+
+
+def _unrequire(storage, conn, scope_id, intent: TripUnrequire, lang) -> str:
+    trip = ts.resolve_trip(conn, scope_id, intent.trip)
+    if not isinstance(trip, ts.Trip):
+        return _unknown_trip(conn, scope_id, lang, intent.trip)
+    before = {r.id: r.name for r in rs.of_trip(conn, scope_id, trip.id)}
+    if not rs.remove(conn, scope_id, trip.id, intent.name, lang):
+        if ts.name_key(intent.name) in _GUEST_NAMES:  # FR6: follows the guest count
+            return rr.guests_not_removable_text(trip.name, lang)
+        return rr.not_found_text(trip.name, intent.name, lang)
+    after = {r.id for r in rs.of_trip(conn, scope_id, trip.id)}
+    name = next((n for i, n in before.items() if i not in after), intent.name)
+    reply = rr.removed_text(trip.name, name, lang)
+    return _with_block(reply, _recheck_block(storage, scope_id, trip, lang))
+
+
+def _find_requirement(reqs: list, name: str, lang: str):
+    """The requirement named ``name`` (as stored), else the guest one, else the one on that subject."""
+    key = ts.name_key(name)
+    hits = [r for r in reqs if r.id and ts.name_key(r.name) == key]
+    if hits:
+        return hits[0]
+    if key in _GUEST_NAMES:
+        return next((r for r in reqs if r.id == 0), None)
+    subject = rs._subject_of(name, lang)
+    same = [r for r in reqs if r.id and r.cond.kind != "text" and r.cond.subject == subject] if subject else []
+    return same[0] if len(same) == 1 else None
+
+
+def _check(storage, conn, scope_id, intent: TripCheck, lang) -> str:
+    trip = ts.resolve_trip(conn, scope_id, intent.trip)
+    if not isinstance(trip, ts.Trip):
+        return _unknown_trip(conn, scope_id, lang, intent.trip)
+    req = None
+    if intent.requirement:
+        req = _find_requirement(rs.effective(conn, scope_id, trip), intent.requirement, lang)
+        if req is None:
+            return rr.not_found_text(trip.name, intent.requirement, lang)
+    if intent.listing:
+        row = _find_listing(storage, scope_id, intent.listing)
+        if row is None:
+            return _t(lang, "unknown_listing", ref=intent.listing)
+        if row["id"] not in ts.listings_of(conn, scope_id, trip.id):
+            return _t(lang, "not_in_trip", label=row["label"], trip=trip.name)
+        results = rc.check_house(storage, conn, scope_id, trip, row, lookups_ok=True)
+        house = _numbered(storage, scope_id, row)
+        if req is not None:  # "why" (FR9, FR18, FR22)
+            res = next(res for r, res in results if r.id == req.id and r.name == req.name)
+            return rr.why_text(house, req, res, lang)
+        return rr.check_trip_text(trip.name, [(house, results)], lang)
+    houses = []
+    for row, results, _diff in rc.check_trip(storage, scope_id, trip, lookups_ok=True):
+        if req is not None:
+            results = [(r, res) for r, res in results if r.id == req.id and r.name == req.name]
+        houses.append((_numbered(storage, scope_id, row), results))
+    return rr.check_trip_text(trip.name, houses, lang)
 
 
 def handle_trip_intent(storage, scope_id: str, sender: str, intent, lang: str,
@@ -276,7 +419,7 @@ def handle_trip_intent(storage, scope_id: str, sender: str, intent, lang: str,
         if isinstance(intent, TripCreate):
             return _create(conn, scope_id, intent, lang, geocode)
         if isinstance(intent, TripUpdate):
-            return _update(conn, scope_id, intent, lang, geocode)
+            return _update(conn, scope_id, intent, lang, geocode, storage)
         if isinstance(intent, TripDelete):
             return _delete(conn, scope_id, intent, lang)
         if isinstance(intent, TripsList):
@@ -287,6 +430,14 @@ def handle_trip_intent(storage, scope_id: str, sender: str, intent, lang: str,
             return _unassign(storage, conn, scope_id, intent, lang)
         if isinstance(intent, TripMove):
             return _move(storage, conn, scope_id, intent, lang)
+        if isinstance(intent, TripSettings):
+            return _settings(conn, scope_id, intent, lang)
+        if isinstance(intent, TripRequire):
+            return _require(storage, conn, scope_id, intent, lang)
+        if isinstance(intent, TripUnrequire):
+            return _unrequire(storage, conn, scope_id, intent, lang)
+        if isinstance(intent, TripCheck):
+            return _check(storage, conn, scope_id, intent, lang)
         return ""
     finally:
         conn.close()
@@ -397,7 +548,8 @@ def finish_add(storage, scope_id: str, sender: str, listing_id: int, lang: str) 
             trips = [t for t in (ts._get(conn, scope_id, int(i)) for i in row[0].split(",")) if t]
             if trips:
                 ts.add_to_trips(conn, scope_id, listing_id, [t.id for t in trips])
-                return _t(lang, "added_in", trips=", ".join(t.name for t in trips))
+                reply = _t(lang, "added_in", trips=", ".join(t.name for t in trips))
+                return _with_block(reply, _added_block(storage, conn, scope_id, listing_id, trips, lang))
         if ts.has_trips(conn, scope_id):
             ts.set_pending_question(conn, scope_id, listing_id, datetime.now().isoformat(timespec="seconds"))
             return _t(lang, "which_trip", trips=", ".join(_trip_names(conn, scope_id)))
@@ -458,6 +610,7 @@ def trip_answer(storage, scope_id: str, intent, lang: str, now: Optional[datetim
             trips.append(t)
         ts.add_to_trips(conn, scope_id, pending[0], [t.id for t in trips])
         ts.clear_pending_question(conn, scope_id)
-        return _t(lang, "assigned", label=row[0], trips=", ".join(t.name for t in trips))
+        reply = _t(lang, "assigned", label=row[0], trips=", ".join(t.name for t in trips))
+        return _with_block(reply, _added_block(storage, conn, scope_id, pending[0], trips, lang))
     finally:
         conn.close()

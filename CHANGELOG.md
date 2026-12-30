@@ -1,5 +1,73 @@
 # Changelog
 
+## 2026-12-30 – Rental bot: trip settings and requirements
+
+### For the groups
+
+Only the rental bot changed; chore and expense chats get no message.
+
+```rentals-de
+🔧 Ferienhaus-Bot: Anforderungen pro Reise
+
+📋 „einstellungen skifahren“ zeigt alles zu einer Reise auf einen Blick: Gäste, Daten oder Zeitraum, Startadresse und Anforderungen.
+
+✅ Anforderungen festlegen, in eigenen Worten oder kurz:
+• „Skifahren braucht mindestens 5 Schlafzimmer“
+• „Skifahren: Fahrzeit unter 6 h“, „Sommer: Luftlinie höchstens 3000 km“
+• „trip skifahren braucht sauna“, „trip skifahren ohne sauna“ (entfernen)
+Die Gästezahl zählt automatisch als Anforderung.
+
+🏠 Jedes Haus der Reise wird geprüft: ✓ erfüllt, ✗ nicht erfüllt oder ? unbekannt. Der Bot nimmt nur, was auf der Seite steht oder was ihr ihm sagt, und rät nie. Ihr seht das Ergebnis, wenn ihr ein Haus hinzufügt oder eine Anforderung ändert, mit „prüfe skifahren“ und als Zeile unter jedem Haus in der Liste. „Warum?“ zu einem Haus zeigt, woher es der Bot weiß.
+
+💬 Ist etwas unbekannt, schreibt einfach z. B. „Haus 2 hat eine Sauna“.
+
+🌙 Ändert sich nachts etwas (z. B. der Preis steigt über eure Grenze), meldet sich der Bot. Ändert ihr Gäste, Startadresse oder Daten, prüft er alle Häuser neu. Preise gelten dann als unbekannt, bis die nächste nächtliche Prüfung sie für die neuen Angaben gelesen hat.
+
+🔤 Reisenamen müsst ihr nicht mehr genau treffen: „einstellungen familie 2027“ findet auch „2027-Familie“.
+```
+
+```rentals-en
+🔧 Rental bot: requirements per trip
+
+📋 "settings skiing" shows everything about a trip at a glance: guests, dates or window, start address and requirements.
+
+✅ Set requirements in your own words or short:
+• "skiing needs at least 5 bedrooms"
+• "skiing: drive time under 6 h", "summer: straight-line distance at most 3000 km"
+• "trip skiing need sauna", "trip skiing drop sauna" (remove)
+The guest count counts as a requirement automatically.
+
+🏠 Every house in the trip is checked: ✓ met, ✗ not met or ? unknown. The bot only uses what the page says or what you tell it, and never guesses. You see the result when you add a house or change a requirement, with "check skiing", and as a line under each house in the list. Ask "why" about a house to see where the bot got it from.
+
+💬 If something is unknown, just write e.g. "house 2 has a sauna".
+
+🌙 If something changes overnight (e.g. the price goes above your limit), the bot tells you. If you change the guests, start address or dates, it re-checks every house. Prices then count as unknown until the next nightly check has read them for the new settings.
+
+🔤 Trip names no longer have to match exactly: "settings family 2027" also finds "2027-Family".
+```
+
+### Under the hood
+
+- Spec 014 (FR1–FR23). New modules: `requirement_parse` (deterministic condition reader),
+  `requirement_store` (`trip_requirement`, `trip_requirement_result`), `page_store` (`listing_page`,
+  kept page text, no HTML), `requirement_llm` (`requirement_page_answer`, one LLM verdict per
+  listing and question, quote must appear word for word, cached per text hash),
+  `requirement_check` (pure `decide`, `check_house`/`check_trip`, `recheck_after_trip_change`,
+  `after_poll`), `requirement_render` (de/en texts), `trip_match` (LLM pick of a trip name).
+- The poller keeps each page's text; `app._run_poll` sends the requirement change alerts. No extra
+  page loads anywhere.
+- `trip_store.resolve_trip` asks the LLM only after the exact name match fails; creating or
+  renaming a trip stays exact; at most one LLM call per short command.
+- `trip_check_state.dates_stale` (new column) marks a price read made before a change of dates,
+  window or guest count; reason `trip_changed`.
+- `Storage.delete_listing` / `trip_store.delete_trip` delete the new rows explicitly; the four new
+  tables move with the chat (spec 002). `action_plan` knows the four new kinds.
+- Page-facts prompt reads every amenity and house rule; `rule:` false is kept as "no".
+- Known limits: a German-only page term (e.g. "Skiraum") is not a page fact and falls back to the
+  LLM answer on the kept text; a note like "Haus 2 hat 5 Schlafzimmer" does not answer a number
+  requirement (write `bedrooms: 5`).
+- 594 tests (`python -m unittest discover -p 'test_*.py'` in `HouseRentalTracker/`).
+
 ## 2026-12-28 – Rental bot: a link in any sentence starts tracking
 
 ### For the groups

@@ -6,6 +6,7 @@ from datetime import date, datetime
 
 import listing_facts
 import page_facts
+import page_store
 import trip_planner
 import trip_store
 from drive_time import driving_time_minutes
@@ -43,24 +44,33 @@ class Poller:
         self.today = today
         with self.storage._connect() as conn:
             trip_store.ensure_schema(conn)
+            page_store.ensure_schema(conn)
 
     def record_page_facts(self, scope_id: str, listing_id_or_label, result: ScrapeResult) -> None:
         """Write what the fetched page says into the listing file (spec 012 FR1, FR2).
 
+        Also keeps the read page text, even when no facts were read (spec 014 FR21).
         A failed read or one with no facts leaves the file as it is; never raises.
         """
         if result.error or result.fallback_failed or not (result.page_html or result.page_text):
             return
         try:
-            facts = page_facts.extract_page_facts(result.page_html or "", result.page_text or "", result)
-            if not facts:
-                return
             listing_id = listing_id_or_label
             if isinstance(listing_id, str):
                 row = self.storage._find_listing(scope_id, listing_id)
                 if row is None:
                     return
                 listing_id = row["id"]
+            if result.page_text:
+                with self.storage._connect() as conn:
+                    page_store.keep(conn, scope_id, listing_id, result.page_text,
+                                    datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"))
+        except Exception:
+            logger.exception("Could not keep page text for listing %s", listing_id_or_label)
+        try:
+            facts = page_facts.extract_page_facts(result.page_html or "", result.page_text or "", result)
+            if not facts or isinstance(listing_id, str):
+                return
             with self.storage._connect() as conn:
                 listing_facts.replace_page_facts(conn, scope_id, listing_id, facts, self.today())
                 conn.commit()

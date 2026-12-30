@@ -2,8 +2,9 @@ import unittest
 from datetime import date
 
 from trip_parse import (
-    Clarify, TripAssign, TripCreate, TripDelete, TripList, TripsList,
-    TripMove, TripUnassign, TripUpdate, parse_trip_command,
+    Clarify, TripAssign, TripCheck, TripCreate, TripDelete, TripList, TripsList,
+    TripMove, TripRequire, TripSettings, TripUnassign, TripUnrequire, TripUpdate,
+    parse_trip_command,
 )
 from utils import parse_date_range
 
@@ -153,3 +154,54 @@ class MoveTests(unittest.TestCase):
 
     def test_move_same_trip_is_clarified(self):
         self.assertIsInstance(p("trip move 1 Skiing to Skiing"), Clarify)
+
+
+class RequirementCommandTests(unittest.TestCase):
+    """Spec 014: settings, check, need, drop (FR1-FR4, FR13, FR16)."""
+
+    def test_fr16_need_without_condition(self):
+        r = p("trip skifahren need sauna", names=["Skifahren"])
+        self.assertEqual(r, TripRequire(trip="Skifahren", name="sauna", condition=None))
+
+    def test_settings(self):
+        self.assertEqual(p("settings skiing"), TripSettings("Skiing"))
+        self.assertEqual(p("Einstellungen Summer Break"), TripSettings("Summer Break"))
+
+    def test_check_with_trip(self):
+        self.assertEqual(p("check skiing"), TripCheck("Skiing"))
+        self.assertEqual(p("prüfe summer break"), TripCheck("Summer Break"))
+
+    def test_bare_check_is_not_a_trip_command(self):
+        for t in ("check", "Check", "prüfe", "prüfen"):
+            self.assertIsNone(p(t), t)
+
+    def test_need_with_condition_untouched(self):
+        self.assertEqual(p("trip skiing need bedrooms: at least 4"),
+                         TripRequire(trip="Skiing", name="bedrooms", condition="at least 4"))
+        self.assertEqual(p("trip Summer Break braucht Schlafzimmer: mindestens 4"),
+                         TripRequire(trip="Summer Break", name="Schlafzimmer", condition="mindestens 4"))
+        self.assertEqual(p("trip skiing need drive time: under 3h: from Munich"),
+                         TripRequire(trip="Skiing", name="drive time", condition="under 3h: from Munich"))
+
+    def test_drop(self):
+        self.assertEqual(p("trip skiing drop sauna"), TripUnrequire(trip="Skiing", name="sauna"))
+        self.assertEqual(p("trip Summer Break ohne Sauna"), TripUnrequire(trip="Summer Break", name="Sauna"))
+
+    def test_trip_name_holding_the_keyword(self):
+        names = ["Need Break"]
+        self.assertEqual(p("trip need break need wifi", names=names),
+                         TripRequire(trip="Need Break", name="wifi", condition=None))
+
+    def test_unknown_trip_clarifies(self):
+        for t in ("settings nowhere", "check nowhere", "trip nowhere need sauna", "trip nowhere drop sauna"):
+            r = p(t)
+            self.assertIsInstance(r, Clarify, t)
+            self.assertEqual(sorted(r.candidates), sorted(NAMES), t)
+
+    def test_no_trips_is_none(self):
+        for t in ("settings skiing", "check skiing"):
+            self.assertIsNone(p(t, names=[]), t)
+
+    def test_need_without_a_name_is_not_require(self):
+        self.assertNotIsInstance(p("trip skiing need"), TripRequire)
+        self.assertNotIsInstance(p("trip skiing need : 4"), TripRequire)

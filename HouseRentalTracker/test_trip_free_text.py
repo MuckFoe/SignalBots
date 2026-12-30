@@ -300,5 +300,96 @@ class TripFreeTextTest(unittest.TestCase):
         self.assertEqual((i.kind, i.trips, i.guests), ("trip_assign", ("A", "B"), 2))
 
 
+class RequirementKindsTest(unittest.TestCase):
+    """Spec 014 task 9: settings, require, unrequire and check as free text (FR1, FR9, FR16, NFR Clear on doubt)."""
+
+    setUp = TripFreeTextTest.setUp
+    say = TripFreeTextTest.say
+    add_listings = TripFreeTextTest.add_listings
+
+    def to_intent(self, answer, context=None):
+        import trip_free_text
+        llm_extract.set_client(FakeLlm(answer))
+        ctx = context or trip_free_text.build_context(self.storage, SCOPE)
+        it = free_text.classify("x", "en", ctx)
+        return it, trip_free_text.to_trip_intent(self.storage, SCOPE, it)
+
+    def test_new_kinds_are_trip_kinds_and_in_prompt(self):
+        for k in ("trip_settings", "trip_require", "trip_unrequire", "trip_check"):
+            self.assertIn(k, free_text.TRIP_KINDS)
+        self.say("trip new Skifahren")
+        self.say("hm", {"kind": "chatter"})
+        text = json.dumps(self.llm.prompts[-1])
+        self.assertIn("trip_require", text)
+        self.assertIn("requirement", text)
+        self.assertIn("condition", text)
+
+    def test_fr16_german_require_in_english_chat(self):
+        import trip_parse as tp
+        self.say("trip new Skifahren")
+        it, parsed = self.to_intent({"kind": "trip_require", "trip": "Skifahren", "requirement": "Sauna",
+                                     "condition": None})
+        self.assertEqual((it.requirement, it.condition), ("Sauna", None))
+        self.assertEqual(parsed, tp.TripRequire(trip="Skifahren", name="Sauna", condition=None))
+
+    def test_require_keeps_condition_as_written(self):
+        import trip_parse as tp
+        self.say("trip new Skiing")
+        _, parsed = self.to_intent({"kind": "trip_require", "trip": "skiing", "requirement": " bedrooms ",
+                                    "condition": "at least 5"})
+        self.assertEqual(parsed, tp.TripRequire(trip="Skiing", name="bedrooms", condition="at least 5"))
+
+    def test_require_without_name_clarifies(self):
+        import trip_parse as tp
+        self.say("trip new Skiing")
+        _, parsed = self.to_intent({"kind": "trip_require", "trip": "Skiing", "condition": "at least 5"})
+        self.assertIsInstance(parsed, tp.Clarify)
+
+    def test_fr1_settings_for_trip(self):
+        import trip_parse as tp
+        self.say("trip new 2027-Familie")
+        _, parsed = self.to_intent({"kind": "trip_settings", "trip": "2027-Familie"})
+        self.assertEqual(parsed, tp.TripSettings(trip="2027-Familie"))
+
+    def test_unrequire(self):
+        import trip_parse as tp
+        self.say("trip new Skiing")
+        _, parsed = self.to_intent({"kind": "trip_unrequire", "trip": "Skiing", "requirement": "Sauna"})
+        self.assertEqual(parsed, tp.TripUnrequire(trip="Skiing", name="Sauna"))
+
+    def test_check_and_why(self):
+        import trip_parse as tp
+        self.say("trip new Skiing")
+        self.add_listings(2)
+        _, parsed = self.to_intent({"kind": "trip_check", "trip": "Skiing"})
+        self.assertEqual(parsed, tp.TripCheck(trip="Skiing"))
+        _, parsed = self.to_intent({"kind": "trip_check", "trip": "Skiing", "listing_ref": "Haus 2",
+                                    "requirement": "sauna"})
+        self.assertEqual(parsed, tp.TripCheck(trip="Skiing", listing="2", requirement="sauna"))
+
+    def test_two_trips_clarify_and_change_nothing(self):
+        import trip_parse as tp
+        self.say("trip new Skiing")
+        self.say("trip new Summer")
+        for kind in ("trip_settings", "trip_require", "trip_unrequire", "trip_check"):
+            _, parsed = self.to_intent({"kind": kind, "trips": ["Skiing", "Summer"], "requirement": "Sauna"})
+            self.assertIsInstance(parsed, tp.Clarify, kind)
+            _, parsed = self.to_intent({"kind": kind, "trip": "Skiing", "trips": ["Summer"], "requirement": "Sauna"})
+            self.assertIsInstance(parsed, tp.Clarify, kind)
+
+    def test_unknown_trip_or_house_clarifies(self):
+        import trip_parse as tp
+        self.say("trip new Skiing")
+        self.add_listings(2)
+        _, parsed = self.to_intent({"kind": "trip_require", "trip": "Beach", "requirement": "Sauna"})
+        self.assertIsInstance(parsed, tp.Clarify)
+        _, parsed = self.to_intent({"kind": "trip_check", "trip": "Skiing", "listing_ref": None,
+                                    "requirement": "sauna"})
+        self.assertEqual(parsed, tp.TripCheck(trip="Skiing", requirement="sauna"))
+        _, parsed = self.to_intent({"kind": "trip_check", "trip": "Skiing", "listing_ref": "Haus 9",
+                                    "requirement": "sauna"})
+        self.assertIsInstance(parsed, tp.Clarify)
+
+
 if __name__ == "__main__":
     unittest.main()

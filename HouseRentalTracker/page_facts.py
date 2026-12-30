@@ -82,8 +82,12 @@ def _from_json_ld(page_html: str) -> dict[str, str]:
 
 SYSTEM_PROMPT = (
     "You read a holiday-rental listing page. Reply with ONE JSON object and nothing else. "
-    "Allowed keys: " + ", ".join(FACT_KEYS) + ", amenity:<name> (e.g. amenity:sauna, true), "
-    "rule:<name> (e.g. rule:pets, true or false). Numbers as numbers. "
+    "Allowed keys: " + ", ".join(FACT_KEYS) + ", amenity:<name> and rule:<name>. "
+    "Name every amenity the page lists as amenity:<name> with true (e.g. amenity:sauna, "
+    "amenity:ski_room, amenity:wifi, amenity:fireplace, amenity:dishwasher), not only common ones. "
+    "Name every house rule the page states as rule:<name> with true if allowed or false if not "
+    "(e.g. rule:pets false for \"no pets\", rule:smoking, rule:parties). "
+    "<name> is a short English word or words in lower case joined by _. Numbers as numbers. "
     "Include a key only if the page states it. Never guess."
 )
 
@@ -119,12 +123,13 @@ def _from_llm(page_text: str, known: set[str]) -> dict[str, str]:
     for key, value in data.items():
         if key in known or not isinstance(key, str) or not is_vocabulary_key(key):
             continue
-        if value is None or value is False or isinstance(value, (dict, list)):
+        is_family = key.startswith(("amenity:", "rule:"))
+        if value is None or (value is False and not is_family) or isinstance(value, (dict, list)):
             continue
         if key in _NUMERIC:
             text_value = _num(value)
-        elif key.startswith(("amenity:", "rule:")):
-            text_value = "yes" if value is True else str(value).strip()
+        elif is_family:
+            text_value = "yes" if value is True else "no" if value is False else str(value).strip()
         else:
             text_value = str(value).strip()
         if text_value and _on_page(key, text_value, page_text):

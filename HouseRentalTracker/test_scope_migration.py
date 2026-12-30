@@ -181,5 +181,89 @@ class TripWiringTests(unittest.TestCase):
         self.assertEqual(self._n(path, "trips"), 0)
 
 
+REQ_TABLES = ("trip_requirement", "trip_requirement_result", "listing_page", "requirement_page_answer")
+AT = "2026-12-01T00:00:00"
+
+
+class RequirementWiringTests(unittest.TestCase):
+    """Spec 014 NFR Durable and NFR Per chat: the four requirement tables."""
+
+    def _store(self):
+        import trip_store
+        path = os.path.join(tempfile.mkdtemp(), "r.db")
+        st = Storage(path)
+        for n in (1, 2):
+            st.add_listing(
+                OLD_SCOPE, f"Haus {n}", f"https://example-rentals.de/{n}", "json_ld",
+                date(2027, 7, 1), date(2027, 7, 8), 2, ScrapeResult(), None, None, added_by=ANNA_SIGNAL,
+            )
+        ids = [r["id"] for r in st.list_listings(OLD_SCOPE)]
+        with st._connect() as conn:
+            tids = [trip_store.create_trip(conn, OLD_SCOPE, name).id for name in ("Sommer", "Ski")]
+            for tid in tids:
+                trip_store.add_to_trips(conn, OLD_SCOPE, ids[0], [tid])
+                trip_store.add_to_trips(conn, OLD_SCOPE, ids[1], [tid])
+                conn.execute(
+                    "INSERT INTO trip_requirement (scope_id, trip_id, name, name_key, kind, subject, wanted) "
+                    "VALUES (?, ?, 'Sauna', 'sauna', 'yes_no', 'sauna', 1)", (OLD_SCOPE, tid))
+                for i in ids:
+                    conn.execute(
+                        "INSERT INTO trip_requirement_result (scope_id, trip_id, listing_id, req_key, result, checked_at) "
+                        "VALUES (?, ?, ?, 'guests', 'met', ?)", (OLD_SCOPE, tid, i, AT))
+            for i in ids:
+                conn.execute("INSERT INTO listing_page (scope_id, listing_id, page_text, text_hash, read_at) "
+                             "VALUES (?, ?, 'text', 'h', ?)", (OLD_SCOPE, i, AT))
+                conn.execute(
+                    "INSERT INTO requirement_page_answer (scope_id, listing_id, question_key, text_hash, verdict, asked_at) "
+                    "VALUES (?, ?, 'sauna', 'h', 'has', ?)", (OLD_SCOPE, i, AT))
+            conn.commit()
+        return path, st, ids, tids
+
+    def _n(self, path, table, where="", params=()):
+        conn = sqlite3.connect(path)
+        try:
+            return conn.execute(f"SELECT COUNT(*) FROM {table}" + (f" WHERE {where}" if where else ""), params).fetchone()[0]
+        finally:
+            conn.close()
+
+    def test_tables_are_scoped(self) -> None:
+        for table in REQ_TABLES:
+            self.assertIn(table, MIGRATION.scope_tables)
+
+    def test_move_carries_all_four_tables(self) -> None:
+        path, st, _, _ = self._store()
+        st.move_scope(OLD_SCOPE, NEW_SCOPE, OLD_GROUP, NEW_GROUP)
+        for table, n in (("trip_requirement", 2), ("trip_requirement_result", 4),
+                         ("listing_page", 2), ("requirement_page_answer", 2)):
+            self.assertEqual(self._n(path, table, "scope_id = ?", (NEW_SCOPE,)), n, table)
+            self.assertEqual(self._n(path, table, "scope_id = ?", (OLD_SCOPE,)), 0, table)
+
+    def test_restart_keeps_rows(self) -> None:
+        path, _, _, _ = self._store()
+        Storage(path)
+        for table, n in (("trip_requirement", 2), ("trip_requirement_result", 4),
+                         ("listing_page", 2), ("requirement_page_answer", 2)):
+            self.assertEqual(self._n(path, table), n, table)
+
+    def test_trip_delete_removes_its_requirements_and_results_only(self) -> None:
+        import trip_store
+        path, st, _, tids = self._store()
+        conn = sqlite3.connect(path)  # foreign keys off, as in a plain connection
+        conn.row_factory = sqlite3.Row
+        trip_store.delete_trip(conn, OLD_SCOPE, tids[0])
+        conn.close()
+        for table, left in (("trip_requirement", 1), ("trip_requirement_result", 2)):
+            self.assertEqual(self._n(path, table, "trip_id = ?", (tids[0],)), 0, table)
+            self.assertEqual(self._n(path, table, "trip_id = ?", (tids[1],)), left, table)
+
+    def test_untrack_removes_the_listings_rows_only(self) -> None:
+        path, st, ids, _ = self._store()
+        self.assertTrue(st.delete_listing(OLD_SCOPE, "Haus 1"))
+        for table, left in (("trip_requirement_result", 2), ("listing_page", 1), ("requirement_page_answer", 1)):
+            self.assertEqual(self._n(path, table, "listing_id = ?", (ids[0],)), 0, table)
+            self.assertEqual(self._n(path, table, "listing_id = ?", (ids[1],)), left, table)
+        self.assertEqual(self._n(path, "trip_requirement"), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

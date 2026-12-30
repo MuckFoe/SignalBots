@@ -55,6 +55,36 @@ def _listing(storage, scope_id, ref):
     return str(next(i for i, r in enumerate(rows, start=1) if r["id"] == found["id"]))
 
 
+def _one_trip(storage, scope_id, intent: free_text.Intent):
+    """The one trip a spec 014 request names, or a Clarify when it names none or several (NFR Clear on doubt)."""
+    named = {ts.name_key(n): n for n in ([intent.trip] if intent.trip else []) + list(intent.trips)}
+    if len(named) != 1:
+        with storage._connect() as conn:
+            ts.ensure_schema(conn)
+            names = [s.trip.name for s in ts.list_trips(conn, scope_id)]
+        return tp.Clarify("unknown", names)
+    return _trip(storage, scope_id, next(iter(named.values())))
+
+
+def _requirement_intent(storage, scope_id: str, intent: free_text.Intent):
+    """Spec 014 FR1/FR2/FR4/FR9/FR13/FR16: settings, require, unrequire, check (names copied as written)."""
+    trip = _one_trip(storage, scope_id, intent)
+    if isinstance(trip, tp.Clarify):
+        return trip
+    if intent.kind == "trip_settings":
+        return tp.TripSettings(trip=trip)
+    if intent.kind == "trip_check":
+        listing = _listing(storage, scope_id, intent.listing_ref) if intent.listing_ref else None
+        if isinstance(listing, tp.Clarify):
+            return listing
+        return tp.TripCheck(trip=trip, listing=listing, requirement=intent.requirement)
+    if not intent.requirement:
+        return tp.Clarify("unknown", [])
+    if intent.kind == "trip_require":
+        return tp.TripRequire(trip=trip, name=intent.requirement, condition=intent.condition)
+    return tp.TripUnrequire(trip=trip, name=intent.requirement)
+
+
 def to_trip_intent(storage, scope_id: str, intent: free_text.Intent):
     """A trip_parse intent (or Clarify) for a trip kind of the classifier."""
     kind = intent.kind
@@ -101,6 +131,8 @@ def to_trip_intent(storage, scope_id: str, intent: free_text.Intent):
             if isinstance(p, tp.Clarify):
                 return p
         return tp.TripMove(listing=listing, source=source, target=target)
+    if kind in ("trip_settings", "trip_require", "trip_unrequire", "trip_check"):
+        return _requirement_intent(storage, scope_id, intent)
     if kind in ("trip_assign", "trip_unassign"):
         listing = _listing(storage, scope_id, intent.listing_ref)
         if isinstance(listing, tp.Clarify):

@@ -47,6 +47,17 @@ class ListingFactsTest(unittest.TestCase):
                          ("95 min", "2027-01-03", "looked_up", "OSRM", [("address", "A")]))
         self.assertIsNone(lf.get_derived(self.conn, S, 1, "drive_time|from=munich"))
 
+    def test_spec014_fr18_crow_distance_key_apart_from_road(self):
+        crow, road = lf.crow_distance_key("  Stuttgart "), lf.distance_key("Stuttgart")
+        self.assertNotEqual(crow, road)
+        self.assertEqual(crow, lf.crow_distance_key("stuttgart"))
+        lf.put_derived(self.conn, S, 1, road, "620 km", "looked_up", "OSRM", [("address", "A")], D1)
+        lf.put_derived(self.conn, S, 1, crow, "1900", "computed", None,
+                       [("coords", "38.7,-9.1")], D1)
+        self.assertEqual(lf.get_derived(self.conn, S, 1, road).value, "620 km")
+        got = lf.get_derived(self.conn, S, 1, crow)
+        self.assertEqual((got.value, got.mark), ("1900", "computed"))
+
     def test_fr14_address_change_invalidates(self):
         lf.replace_page_facts(self.conn, S, 1, [PageFact("address", "A"), PageFact("bedrooms", "3")], D1)
         lf.put_derived(self.conn, S, 1, "coords", "1,2", "looked_up", "N", [("address", "A")], D1)

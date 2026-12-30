@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Optional, Sequence
 
+import trip_match
+
 _UNSET = object()
 
 
@@ -140,6 +142,10 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     for col in ("window_start", "window_end", "window_skip"):
         if col not in have:
             conn.execute(f"ALTER TABLE trips ADD COLUMN {col} TEXT")
+    # spec 014 NFR Honest: 1 while the stored read is for dates, a window or a guest count
+    # the trip no longer has (the name is historical: it also covers the guest count)
+    if "dates_stale" not in {r[1] for r in conn.execute("PRAGMA table_info(trip_check_state)")}:
+        conn.execute("ALTER TABLE trip_check_state ADD COLUMN dates_stale INTEGER NOT NULL DEFAULT 0")
     conn.commit()
 
 
@@ -236,7 +242,19 @@ def update_trip(conn, scope_id: str, trip_id: int, *, name=_UNSET, dates=_UNSET,
         conn.execute(f"UPDATE trips SET {', '.join(sets)} WHERE id = ? AND scope_id = ?",
                      (*params, trip_id, scope_id))
         conn.commit()
-    return _get(conn, scope_id, trip_id)
+    new = _get(conn, scope_id, trip_id)
+    if _read_for(new) != _read_for(trip):
+        # The stored reads were for the old dates or guest count: kept (spec 013 compares against
+        # them), but not used to decide a requirement until the next read (spec 014).
+        conn.execute("UPDATE trip_check_state SET dates_stale = 1 WHERE trip_id = ?", (trip_id,))
+        conn.commit()
+    return new
+
+
+def _read_for(trip: Trip) -> tuple:
+    """What a page read of the trip depends on: dates, window and guest count."""
+    return (trip.start_date, trip.end_date, trip.window_start, trip.window_end, tuple(sorted(trip.window_skip)),
+            trip.guests)
 
 
 def delete_trip(conn, scope_id: str, trip_id: int) -> list:
@@ -248,6 +266,11 @@ def delete_trip(conn, scope_id: str, trip_id: int) -> list:
         (trip_id, scope_id))]
     conn.execute("DELETE FROM trip_listings WHERE trip_id = ?", (trip_id,))
     conn.execute("DELETE FROM trip_check_state WHERE trip_id = ?", (trip_id,))
+    # Spec 014 tables live in requirement_store (which imports this module);
+    # deleted explicitly because foreign keys may be off on this connection.
+    for table in ("trip_requirement_result", "trip_requirement"):
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone():
+            conn.execute(f"DELETE FROM {table} WHERE trip_id = ?", (trip_id,))
     conn.execute("DELETE FROM trips WHERE id = ? AND scope_id = ?", (trip_id, scope_id))
     orphans = [i for i in ids if not conn.execute(
         "SELECT 1 FROM trip_listings WHERE listing_id = ?", (i,)).fetchone()]
@@ -321,8 +344,22 @@ def listings_of(conn, scope_id: str, trip_id: int) -> list:
 
 
 def resolve_trip(conn, scope_id: str, text: str):
+    """The chat's trip named `text`: by name_key, else the LLM's pick (spec 014 FR23), else Unknown.
+
+    Only for lookups of an existing trip; create and rename check names exactly.
+    """
     row = conn.execute("SELECT * FROM trips WHERE scope_id = ? AND name_key = ?",
-                       (scope_id, name_key(text))).fetchone()
+                       (scope_id, name_key(text or ""))).fetchone()
+    if row:
+        return _trip(row)
+    names = [r[0] for r in conn.execute("SELECT name FROM trips WHERE scope_id = ? ORDER BY id", (scope_id,))]
+    if not names or not (text or "").strip():
+        return Unknown()
+    picked = trip_match.pick(text, names)
+    if picked is None:
+        return Unknown()
+    row = conn.execute("SELECT * FROM trips WHERE scope_id = ? AND name_key = ?",
+                       (scope_id, name_key(picked))).fetchone()
     return _trip(row) if row else Unknown()
 
 
@@ -363,14 +400,16 @@ def clear_pending_delete(conn, scope_id: str) -> None:
 
 
 def get_check_state(conn, listing_id: int, trip_id: int) -> Optional[dict]:
-    """The stored tracked values of one trip target, plus drive_minutes/km and last_checked_at."""
+    """The stored tracked values of one trip target, plus drive_minutes/km, last_checked_at and
+    dates_stale (True when the trip's dates, window or guest count changed after this read)."""
     row = conn.execute("SELECT * FROM trip_check_state WHERE listing_id = ? AND trip_id = ?",
                        (listing_id, trip_id)).fetchone()
     if row is None:
         return None
     state = json.loads(row["snapshot_json"])
     state.update(drive_minutes=row["drive_minutes"], drive_km=row["drive_km"],
-                 last_checked_at=row["last_checked_at"])
+                 last_checked_at=row["last_checked_at"],
+                 dates_stale=bool(row["dates_stale"]) if "dates_stale" in row.keys() else False)
     return state
 
 
@@ -378,9 +417,9 @@ def save_check_state(conn, scope_id: str, listing_id: int, trip_id: int, snapsho
                      drive_minutes, drive_km, checked_at: str) -> None:
     conn.execute(
         "INSERT INTO trip_check_state (scope_id, listing_id, trip_id, snapshot_json, drive_minutes, "
-        "drive_km, last_checked_at) VALUES (?,?,?,?,?,?,?) "
+        "drive_km, last_checked_at, dates_stale) VALUES (?,?,?,?,?,?,?,0) "
         "ON CONFLICT(listing_id, trip_id) DO UPDATE SET snapshot_json = excluded.snapshot_json, "
         "drive_minutes = excluded.drive_minutes, drive_km = excluded.drive_km, "
-        "last_checked_at = excluded.last_checked_at",
+        "last_checked_at = excluded.last_checked_at, dates_stale = 0",
         (scope_id, listing_id, trip_id, json.dumps(snapshot), drive_minutes, drive_km, checked_at))
     conn.commit()

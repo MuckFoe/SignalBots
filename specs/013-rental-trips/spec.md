@@ -52,6 +52,8 @@ list, dates, guest count and start address, and alerts say which trip a house is
   from the message text, and a message that names a link as the house of a
   "put into trip" request is treated as this add. Without a link nothing is
   added.
+  (When a house goes into a trip that has requirements, by FR7, FR9, FR10 or
+  FR22, the reply also lists them as met, not met and unknown: spec 014 FR11.)
 - **FR11** WHEN this feature is first deployed THE SYSTEM SHALL keep every
   listing that is already tracked as *no trip* and ask no questions about them.
 - **FR12** WHEN a chat has no trips THE SYSTEM SHALL behave exactly as before
@@ -64,6 +66,8 @@ list, dates, guest count and start address, and alerts say which trip a house is
 - **FR14** WHEN a chat member asks for the full list in a chat that has trips
   THE SYSTEM SHALL group it by trip, followed by a *no trip* section. A listing
   in several trips appears under each of them.
+  (Both lists also show a requirements summary under each house of a trip
+  with requirements: spec 014 FR14.)
 
 **Checks and alerts**
 
@@ -223,6 +227,8 @@ Decisions from the plan's open questions, and where the build differs:
   lapses silently at the next listing added or after 24 h. One alert per
   check target. Trip names ignore case. A single date is refused and asked
   again.
+- A trip name that matches no trip this way is offered to the LLM, which may
+  name one of the chat's trips (spec 014 FR23); creating a trip never is.
 - Short commands: `trip new <name> [14.-21.2.] [4 guests] [from <address>]`,
   `trips`, `list <trip>`, `trip add <n> <trip>[, <trip>]`, `trip remove <n>
   <trip>`, `trip move <n> <from> to <to>` (or `-> `; `trip move <n> <to>` when
@@ -231,6 +237,9 @@ Decisions from the plan's open questions, and where the build differs:
   <trip>: <place>`, `trip delete <name>` (German forms too). `for <trip> <link>`
   names the trip when adding. `list <name>` in a chat with trips and no such
   trip answers "unknown trip".
+- A trip's settings, requirements, check and "why" (`settings`, `need`,
+  `drop`, `check`) go through the same trip handlers; see spec 014 FR1-FR5,
+  FR9, FR12, FR13.
 - Store functions in `trip_store.py` take an open `sqlite3` connection first,
   then the chat id.
 - SQLite foreign-key cascade is not active, so deleting a trip or a listing

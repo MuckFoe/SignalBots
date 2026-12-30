@@ -71,6 +71,31 @@ class PageFactTests(unittest.TestCase):
         d = as_dict(extract_page_facts(self.html, self.text, ScrapeResult(bedrooms=3)))
         self.assertEqual(d["bedrooms"], "3")
 
+    def test_every_amenity_and_house_rule_is_kept(self):
+        # spec 014 FR21: sauna, ski room and "no pets" on the page are all kept.
+        html = "<p>Haus mit Sauna und Skiraum (ski room). No pets.</p>"
+        text = "Haus mit Sauna und Skiraum (ski room). No pets."
+        llm_extract.set_client(FakeLlm(json.dumps(
+            {"amenity:sauna": True, "amenity:ski_room": True, "rule:pets": False,
+             "amenity:pool": True})))
+        d = as_dict(extract_page_facts(html, text))
+        self.assertEqual(d, {"amenity:sauna": "yes", "amenity:ski_room": "yes", "rule:pets": "no"})
+
+    def test_house_rule_given_as_no_string_is_kept(self):
+        text = "Ski room in the basement. No pets."
+        llm_extract.set_client(FakeLlm(json.dumps({"rule:pets": "no", "rule:smoking": "no"})))
+        d = as_dict(extract_page_facts("", text))
+        self.assertEqual(d, {"rule:pets": "no"})
+
+    def test_prompt_asks_for_every_amenity_and_house_rule(self):
+        fake = FakeLlm(json.dumps({}))
+        llm_extract.set_client(fake)
+        extract_page_facts("", "Sauna")
+        prompt = fake.calls[0][0]["content"]
+        for part in ("amenity:<", "rule:<", "every amenity", "every house rule",
+                     "amenity:ski_room", "rule:pets"):
+            self.assertIn(part, prompt)
+
 
 if __name__ == "__main__":
     unittest.main()

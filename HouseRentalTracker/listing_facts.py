@@ -66,6 +66,11 @@ def distance_key(start: str) -> str:
     return f"distance|from={_norm(start)}"
 
 
+def crow_distance_key(start: str) -> str:
+    """Straight-line distance (spec 014 FR18), kept apart from the road ``distance_key``."""
+    return f"crow_distance|from={_norm(start)}"
+
+
 def nearest_poi_key(category: str) -> str:
     return f"nearest_poi|{_norm(category)}"
 

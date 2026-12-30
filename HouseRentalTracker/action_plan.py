@@ -23,11 +23,12 @@ import listing_resolver
 import trip_free_text
 import trip_parse as tp
 import trip_handlers
+import trip_match
 import trip_store as ts
 from free_text import Intent
 
 WRITES = frozenset({"add_listing", "add_note", "change_note", "remove_note", "trip_new", "trip_change", "trip_delete",
-                    "trip_assign", "trip_unassign", "trip_move"})
+                    "trip_assign", "trip_unassign", "trip_move", "trip_require", "trip_unrequire"})
 STALE = timedelta(hours=1)
 
 _T = {
@@ -51,6 +52,11 @@ _T = {
         "trip_move": "move house \"{ref}\" from trip \"{trip}\" to \"{dst}\"",
         "trip_show": "show the trips",
         "trip_answer": "note the trip for the new house",
+        "trip_settings": "show the settings of trip \"{trip}\"",
+        "trip_require": "trip \"{trip}\" needs: {req}",
+        "trip_unrequire": "remove the requirement \"{req}\" from trip \"{trip}\"",
+        "trip_check": "check the houses of trip \"{trip}\" against its requirements",
+        "trip_why": "say why house \"{ref}\" meets \"{req}\" for trip \"{trip}\" or not",
         "add_listing": "track the house at {host}{in_trips}",
         "in_trips": " for trip {trips}",
     },
@@ -74,6 +80,11 @@ _T = {
         "trip_move": "Haus \"{ref}\" von Reise \"{trip}\" nach \"{dst}\" verschieben",
         "trip_show": "die Reisen zeigen",
         "trip_answer": "die Reise für das neue Haus merken",
+        "trip_settings": "die Einstellungen der Reise \"{trip}\" zeigen",
+        "trip_require": "Reise \"{trip}\" braucht: {req}",
+        "trip_unrequire": "die Anforderung \"{req}\" aus Reise \"{trip}\" entfernen",
+        "trip_check": "die Häuser der Reise \"{trip}\" gegen ihre Anforderungen prüfen",
+        "trip_why": "erklären, warum Haus \"{ref}\" \"{req}\" für Reise \"{trip}\" erfüllt oder nicht",
         "add_listing": "das Haus auf {host} beobachten{in_trips}",
         "in_trips": " für die Reise {trips}",
     },
@@ -140,6 +151,10 @@ def build(storage, scope_id: str, intents: list[Intent]) -> tuple[list[Intent], 
         key = ts.name_key(name)
         if key in known:
             return known[key]
+        picked = trip_match.pick(name, list(known.values()))  # spec 014 FR23, before the near-miss rule
+        if picked is not None:
+            interpreted = True
+            return picked
         close = difflib.get_close_matches(key, list(known), n=2, cutoff=0.8)
         if len(close) == 1:
             interpreted = True
@@ -179,7 +194,8 @@ def build(storage, scope_id: str, intents: list[Intent]) -> tuple[list[Intent], 
             ref = house(it.listing_ref)
             target = tuple(trip(n, True) for n in it.trips[:1])
             steps.append(replace(it, listing_ref=ref, trips=target, trip=trip(it.trip, False)))
-        elif it.kind in ("trip_unassign", "trip_change", "trip_delete", "trip_show"):
+        elif it.kind in ("trip_unassign", "trip_change", "trip_delete", "trip_show",
+                         "trip_settings", "trip_require", "trip_unrequire", "trip_check"):
             steps.append(replace(it, listing_ref=house(it.listing_ref), trip=trip(it.trip, False)))
         else:
             steps.append(it)
@@ -204,9 +220,12 @@ def describe(steps: list[Intent], lang: str, original: Optional[list[Intent]] = 
         data = dict(ref=s.listing_ref or "?", note=s.note or "", trip=s.trip or "", dst=(s.trips or ("",))[0],
                     trips=", ".join(f"\"{t}\"" for t in s.trips), cmd=s.command or "",
                     new=tx["new_trip"] if original is not None and _auto(s, original) else "",
-                    host=hostname(s.url) if s.url else "?")
+                    host=hostname(s.url) if s.url else "?",
+                    req=f"{s.requirement}: {s.condition}" if s.requirement and s.condition else (s.requirement or "?"))
         data["in_trips"] = tx["in_trips"].format(**data) if s.trips else ""
         key = ("history" if s.command == "history" else "command") if s.kind == "command" else s.kind
+        if s.kind == "trip_check" and s.listing_ref and s.requirement:
+            key = "trip_why"
         lines.append(f"{n}. {tx[key].format(**data)}")
     return tx["ask"].format(lines="\n".join(lines))
 

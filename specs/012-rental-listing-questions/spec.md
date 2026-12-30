@@ -33,6 +33,8 @@ page says apart from what the bot added.
 - **FR3** WHEN a chat member adds or corrects a fact about a listing ("note for
   house 3: 3 bedrooms, not 2") THE SYSTEM SHALL store it as a *group note* with
   who added it and when, and confirm it in the chat.
+  (A note that answers a trip requirement is stored under that requirement's
+  fact and re-checks the house: spec 014 FR10.)
 - **FR4** WHEN a group note and a fact from the page cover the same thing THE
   SYSTEM SHALL answer with the group note and say that the page states
   something else.
@@ -82,6 +84,7 @@ page says apart from what the bot added.
   (spec 013). If the listing is in no trip or its trip has no start address, it
   SHALL use the start point the rental watcher uses today. If there is none, it
   SHALL ask for a start point.
+  (Straight-line distance is a separate computed fact: spec 014 FR18.)
 - **FR19** WHEN the listing is in several trips with different start addresses
   THE SYSTEM SHALL give the drive time from each, named by trip.
 - **FR20** WHEN the question names a start point ("from Munich") THE SYSTEM

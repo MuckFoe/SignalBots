@@ -67,6 +67,7 @@ The page loads its markdown renderer from cdnjs, so it needs network access.
 | 010 | [festival-shift-reminders](010-festival-shift-reminders/spec.md) | New festival bot on the shared number: read the shift plan from a Google Sheet, join with the keyword, claim a name, follow household members, reminders at times you choose, questions on request, swaps written back, data deleted after the festival | draft | 0 |
 | 012 | [rental-listing-questions](012-rental-listing-questions/spec.md) | Listing file per tracked rental (page facts, group notes, lookups); answers only from it, every fact marked page / group note / looked up / computed; free lookups; drive time from the trip's start address | draft | 0 |
 | 013 | [rental-trips](013-rental-trips/spec.md) | Several trips per chat with name, dates and start address; listings in one or more trips; list per trip; trip dates and guest count win for checks; alerts name the trip | draft | 0 |
+| 014 | [trip-requirements](014-trip-requirements/spec.md) | Trip settings in one view (people, time, start, requirements); requirements as name + condition (yes/no, number with comparison, text); each house checked met / not met / unknown from known facts only, on add, on requirement change, on request, in the list, and on nightly changes | draft | 0 |
 
 **Status** is one of `draft` (written, not approved), `approved` (every
 `[NEEDS CLARIFICATION]` resolved and the spec signed off), `planned`, `in

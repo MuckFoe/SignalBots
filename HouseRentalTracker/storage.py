@@ -9,6 +9,9 @@ from typing import Any, List, Optional
 from scrape_types import NOTIFY_CHANGE_FIELDS, TRACKED_FIELDS, ScrapeResult
 from dialogue_utils import STALE_STEP, dialogue_ttl_minutes, is_dialogue_stale
 import listing_facts
+import page_store
+import requirement_llm
+import requirement_store
 import scope_migration
 import trip_store
 
@@ -18,7 +21,8 @@ _IN_SCOPE = "scope_id = ?"
 # person completing the move becomes admin of the new group.
 MIGRATION = scope_migration.MigrationSpec(
     scope_tables=("chat_admins", "chat_settings", "command_usage", "custom_hosts", "listing_fact", "listings",
-                  "trip_check_state", "trip_listings", "trips"),
+                  "listing_page", "requirement_page_answer", "trip_check_state", "trip_listings",
+                  "trip_requirement", "trip_requirement_result", "trips"),
     transient_tables=("pending_add_trips", "pending_listing_adds", "pending_trip_delete", "pending_trip_question"),
     person_columns=(
         ("chat_admins", "sender", _IN_SCOPE),
@@ -216,6 +220,9 @@ class Storage:
             self._ensure_dialogue_columns(conn, "pending_listing_adds")
             listing_facts.ensure_schema(conn)
             trip_store.ensure_schema(conn)
+            requirement_store.ensure_schema(conn)
+            page_store.ensure_schema(conn)
+            requirement_llm.ensure_schema(conn)
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS pending_add_trips ("
                 "scope_id TEXT NOT NULL, sender TEXT NOT NULL, trip_ids TEXT NOT NULL, "
@@ -607,6 +614,8 @@ class Storage:
             listing_facts.delete_file(conn, scope_id, row["id"])
             conn.execute("DELETE FROM trip_listings WHERE listing_id = ?", (row["id"],))
             conn.execute("DELETE FROM trip_check_state WHERE listing_id = ?", (row["id"],))
+            for table in ("trip_requirement_result", "listing_page", "requirement_page_answer"):
+                conn.execute(f"DELETE FROM {table} WHERE listing_id = ?", (row["id"],))
             conn.execute("DELETE FROM listings WHERE id = ?", (row["id"],))
             conn.commit()
         return True

@@ -247,11 +247,126 @@ def _slug(text: str, words: int = 3) -> str:
     return "_".join(parts) or "note"
 
 
-def _note_key(note: str) -> str:
-    """A vocabulary key when the note is written as ``key: value``, else a free ``note:<slug>`` key."""
+def _vocabulary_key(note: str) -> str | None:
     m = re.match(r"^\s*([a-z_]+(?::[\w-]+)?)\s*[:=]\s*\S", note, re.I)
     if m and lf.is_vocabulary_key(m.group(1).lower()):
         return m.group(1).lower()
+    return None
+
+
+def _as_requirement(item):
+    """A ``Requirement`` as is; a bare requirement name is read with ``parse_condition``."""
+    if hasattr(item, "cond"):
+        return item
+    import requirement_store
+    from requirement_parse import parse_condition
+    cond = parse_condition(str(item), None, "en")
+    return requirement_store.Requirement(0, 0, str(item), cond) if hasattr(cond, "kind") else None
+
+
+_WORD_RX = re.compile(r"[\w-]+")
+# Words that may stand between the subject and a negating predicate ("Haustiere sind verboten").
+_COPULA = {"ist", "sind", "is", "are", "was", "war", "waren", "were"}
+# A negating predicate right after the subject: "verboten", "nicht erlaubt", "not allowed", "Pool: nein".
+_NEG_PREDICATE = {"verboten", "forbidden", "untersagt", "prohibited", "banned"}
+_NOT = {"nicht", "not"}
+_NOT_FOLLOWERS = {"erlaubt", "allowed", "gestattet", "permitted", "vorhanden", "available", "da", "there"}
+_NO_ANSWER = {"nein", "no"}
+
+
+def _spans(tokens: list, phrase: str) -> list:
+    """Token spans ``(start, end)`` (end exclusive) where ``phrase`` occurs as whole words."""
+    words = _WORD_RX.findall(phrase.lower())
+    n = len(words)
+    if not n:
+        return []
+    return [(i, i + n) for i in range(len(tokens) - n + 1) if tokens[i:i + n] == words]
+
+
+def _after_negates(tokens: list, end: int) -> set:
+    """Indices of the negation words of a negating predicate right after the subject."""
+    i = end
+    if i < len(tokens) and tokens[i] in _COPULA:
+        i += 1
+    if i >= len(tokens):
+        return set()
+    word = tokens[i]
+    if word in _NEG_PREDICATE:
+        return {i}
+    if word in _NOT and (i + 1 >= len(tokens) or tokens[i + 1] in _NOT_FOLLOWERS):
+        return {i}
+    if word in _NO_ANSWER and i + 1 >= len(tokens):
+        return {i}
+    return set()
+
+
+def _polarity(tokens: list, spans: list, neg_words: set) -> str | None:
+    """'no' when a negation belongs to the subject, 'yes' when none does and every
+    other negation clearly belongs to another word ("kein Problem"), else None."""
+    negs = [i for i, w in enumerate(tokens) if w in neg_words or w in _NEG_PREDICATE]
+    attached = set()
+    for start, end in spans:
+        attached |= {i for i in negs if start - 3 < i < start}  # at most one word between
+        attached |= _after_negates(tokens, end)
+    if attached:
+        return "no"
+    inside = {i for start, end in spans for i in range(start, end)}
+    for i in negs:
+        nxt = i + 1
+        if nxt >= len(tokens) or nxt in inside or tokens[i] in _NEG_PREDICATE:
+            return None  # a negation that belongs to nothing clear
+    return "yes"
+
+
+def _requirement_answer(note: str, requirements) -> tuple[str, str] | None:
+    """FR10 (spec 014): ``(fact key, 'yes'|'no')`` when the note answers exactly one requirement subject.
+
+    Only yes/no and free-text requirements are matched: the note must name the
+    requirement (its name, or for a known subject one of its words, e.g.
+    "Sauna", "Haustiere"). It is 'no' only when a negation belongs to the
+    subject: right before it, with at most one word between ("keine Sauna",
+    "kein eigener Pool"), or a negating predicate right after it ("Haustiere
+    verboten", "pets not allowed"). A negation that belongs to another word
+    ("kein Problem, hat Sauna") leaves it 'yes'. A note that names several
+    subjects or none, or whose negation is unclear, gives None (stored as before).
+    """
+    from requirement_parse import _KNOWN, _NEG_WORDS, _YES_WORDS
+
+    tokens = _WORD_RX.findall((note or "").lower())
+    found = {}
+    for item in requirements or ():
+        req = _as_requirement(item)
+        if req is None or req.cond.kind not in ("yes_no", "text"):
+            continue
+        core = " ".join(w for w in _WORD_RX.findall(req.name.lower())
+                        if w not in _NEG_WORDS | _YES_WORDS)
+        if req.cond.kind == "yes_no":
+            phrases = [w for w, s in _KNOWN.items() if s == req.cond.subject] + [core]
+        else:
+            phrases = [req.cond.text or req.name, core]
+        spans = [sp for p in phrases for sp in _spans(tokens, p)]
+        if spans:
+            found.setdefault(_fact_key_of(req), set()).update(spans)
+    if len(found) != 1:
+        return None
+    key, spans = found.popitem()
+    polarity = _polarity(tokens, sorted(spans), _NEG_WORDS | {"keinem"})
+    return (key, polarity) if polarity else None
+
+
+def _note_key(note: str, requirement_names=()) -> str:
+    """The fact key a note is stored under.
+
+    A vocabulary key when the note is written as ``key: value``; else the fact key
+    of the one requirement (of ``requirement_names``: names or ``Requirement``
+    rows) the note answers (spec 014 FR10); else a free ``note:<slug>`` key.
+    """
+    key = _vocabulary_key(note)
+    if key:
+        return key
+    answer = _requirement_answer(note, requirement_names)
+    if answer:
+        return answer[0]
     return f"note:{_slug(note)}"
 
 
@@ -274,9 +389,68 @@ def _find_note(file, subject: str):
     return None
 
 
-def _save_note(conn, scope_id, listing_id, note, sender, lang, today, replace: bool) -> str:
+def _trip_requirements(conn, scope_id, listing_id) -> list:
+    """``[(Trip, [Requirement])]`` for the trips of the listing that have requirements."""
+    import requirement_store
+    import trip_store
+    out = []
+    for trip in trip_store.trips_of(conn, scope_id, listing_id):
+        reqs = requirement_store.effective(conn, scope_id, trip)
+        if reqs:
+            out.append((trip, reqs))
+    return out
+
+
+def _fact_key_of(req) -> str | None:
+    """The note key that decides a yes/no or free-text requirement, else None."""
+    import requirement_check
+    if req.cond.kind == "yes_no":
+        return req.cond.subject
+    if req.cond.kind == "text":
+        return requirement_check.text_note_key(req.cond)
+    return None
+
+
+def _recheck_lines(storage, conn, scope_id, listing_id, trips, key, lang) -> str:
+    """FR10 (spec 014): re-decide the house for its trips; the changed result lines, or ''."""
+    import requirement_check
+    import requirement_render
+    import requirement_store
+    row = conn.execute("SELECT * FROM listings WHERE id = ? AND scope_id = ?", (listing_id, scope_id)).fetchone()
+    if row is None:
+        return ""
+    blocks = []
+    for trip, _reqs in trips:
+        before = requirement_store.get_results(conn, scope_id, trip.id, listing_id)
+        results = requirement_check.check_house(storage, conn, scope_id, trip, row,
+                                                lookups_ok=False, ask_ok=False)
+        changed = []
+        for req, res in results:
+            old = before.get(requirement_check._req_key(req))
+            if old is not None:
+                if old[0] != res.status:
+                    changed.append((req, res))
+            elif _fact_key_of(req) == key:
+                changed.append((req, res))
+        text = requirement_render.house_added_text(trip.name, changed, lang)
+        if text:
+            blocks.append(text)
+    return "\n\n".join(blocks)
+
+
+def _save_note(conn, scope_id, listing_id, note, sender, lang, today, replace: bool, storage=None) -> str:
     file = lf.get_file(conn, scope_id, listing_id)
-    key = _note_key(note)
+    trips = _trip_requirements(conn, scope_id, listing_id) if storage is not None else []
+    value = note
+    key = _vocabulary_key(note)
+    if key is None:
+        answer = _requirement_answer(note, [r for _t, reqs in trips for r in reqs])
+        if answer:
+            key, value = answer
+        else:
+            key = f"note:{_slug(note)}"
+    # Only a note on a requirement's fact re-decides the house (FR10); any other replies as before.
+    trips = [(t, reqs) for t, reqs in trips if any(_fact_key_of(r) == key for r in reqs)]
     old = next((f for f in _existing_notes(file) if f.fact_key == key), None)
     if replace and old is None:
         first = _slug(note, 1)
@@ -284,10 +458,16 @@ def _save_note(conn, scope_id, listing_id, note, sender, lang, today, replace: b
         if old is not None:
             key = old.fact_key
     with conn:
-        lf.upsert_note(conn, scope_id, listing_id, key, note, note, sender, today)
+        lf.upsert_note(conn, scope_id, listing_id, key, value, note, sender, today)
     if old is not None:
-        return render.note_changed_text(key, old.note_text or old.value, note, lang)
-    return render.note_saved_text(key, note, lang)
+        reply = render.note_changed_text(key, old.note_text or old.value, note, lang)
+    else:
+        reply = render.note_saved_text(key, note, lang)
+    if trips:
+        lines = _recheck_lines(storage, conn, scope_id, listing_id, trips, key, lang)
+        if lines:
+            reply += "\n\n" + lines
+    return reply
 
 
 def handle_free_text(storage, scope_id, sender, text, lang, today: date | None = None, intent=None) -> str | None:
@@ -313,7 +493,8 @@ def handle_free_text(storage, scope_id, sender, text, lang, today: date | None =
         if intent.kind in ("add_note", "change_note"):
             if not intent.note:
                 return None
-            return _save_note(conn, scope_id, lid, intent.note, sender, lang, today, intent.kind == "change_note")
+            return _save_note(conn, scope_id, lid, intent.note, sender, lang, today, intent.kind == "change_note",
+                              storage=storage)
         if intent.kind == "remove_note":
             found = _find_note(lf.get_file(conn, scope_id, lid), intent.note or "")
             if found is None:
