@@ -151,6 +151,51 @@ class NoteAnswersRequirementTest(unittest.TestCase):
         self.note("Haus 1 hat eine Sauna", "Haus 1")
         self.assertEqual(self.llm.calls, [])
 
+    def test_combined_counts_are_separate_facts_and_decide(self):
+        t = self.trip()
+        beds = self.need(t, "bedrooms", "at least 5")
+        h = self.house("Haus 1", [t], {"bedrooms": "4"})
+        self.assertEqual(self.status(t, h, beds).status, rc.NOT_MET)
+        reply = self.note("Haus 1 hat 5 Schlafzimmer, 2 Badezimmer und 3 Toiletten", "Haus 1")
+        notes = self.notes(h)
+        self.assertEqual({k: n.value for k, n in notes.items()},
+                         {"bedrooms": "5", "bathrooms": "2", "note:toiletten": "3 Toiletten"})
+        self.assertEqual(self.status(t, h, beds).status, rc.MET)
+        self.assertIn("✓", reply)
+        self.note("Haus 1 hat 5 Schlafzimmer und 4 Toiletten", "Haus 1")  # a new count replaces the old
+        self.assertEqual(self.notes(h)["note:toiletten"].value, "4 Toiletten")
+
+    def test_counts_that_belong_together_stay_one_note(self):
+        for text in ("5 Schlafzimmer, davon 2 mit Balkon", "nur 3 Schlafzimmer, nicht 4", "Sauna und Pool",
+                     "2 Hunde und 3 Katzen erlaubt"):
+            self.assertEqual(lq._count_parts(text), [text])
+
+    def test_llm_reads_a_note_for_a_free_text_count(self):
+        import requirement_llm
+        t = self.trip()
+        need = self.need(t, "toilets", "at least 2")
+        h = self.house("Haus 1", [t])
+        asked = []
+
+        def fake(text, name, cond, source="Page text"):
+            asked.append((source, text))
+            return requirement_llm.PageAnswer("has", "3 Toiletten")
+
+        real, requirement_llm._ask = requirement_llm._ask, fake
+        self.addCleanup(setattr, requirement_llm, "_ask", real)
+        reply = self.note("Haus 1 hat 5 Schlafzimmer und 3 Toiletten", "Haus 1")
+        self.assertIn("✓", reply)
+        res = self.status(t, h, need)
+        self.assertEqual((res.status, res.source, res.value), (rc.MET, "note", "3 Toiletten"))
+        self.assertEqual(asked, [("Notes", "3 Toiletten")])  # asked once, then kept
+
+    def test_a_word_in_a_note_does_not_decide_a_count(self):
+        t = self.trip()
+        need = self.need(t, "toilets", "at least 2")
+        h = self.house("Haus 1", [t])
+        self.note("only 1 toilets", "Haus 1", lang="en")
+        self.assertNotIn(rc.text_note_key(need.cond), self.notes(h))
+
     # Unchanged behaviour -------------------------------------------------------
 
     def test_unrelated_note_replies_as_before(self):

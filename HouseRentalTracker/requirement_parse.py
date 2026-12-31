@@ -176,6 +176,12 @@ def _read_number(subject: str, rest: str) -> Condition | Unreadable:
     return Condition("number", subject, op, values[0])
 
 
+def number_subjects(text: str) -> dict[str, str]:
+    """The numeric subjects a text names, with the word it uses: "at least 6 beds" -> {"beds": "beds"}."""
+    hits = ((subject, rx.search(text.lower())) for subject, rx in _NUMBER_SUBJECTS)
+    return {subject: m.group(0) for subject, m in hits if m}
+
+
 def _words(text: str) -> list[str]:
     return re.findall(r"[\w-]+", text.lower())
 
@@ -204,7 +210,10 @@ def parse_condition(name: str, condition: str | None, lang: str) -> Condition | 
             return _read_number(subject, rx.sub(" ", full))
 
     if _NUM_RX.search(full):
-        return Unreadable()
+        if _find_op(full) is None:
+            return Unreadable()
+        # FR24: a count of anything else ("at least 2 toilets") is free text the LLM checks on the page
+        return Condition("text", "text", text=f"{condition} {name}" if condition else name)
     name_words = _words(name)
     cond_words = _words(condition) if condition else []
     if any(w not in _NEG_WORDS | _YES_WORDS for w in cond_words):
@@ -254,4 +263,4 @@ def describe(cond: Condition, name: str, lang: str) -> str:
         answer = ("ja" if cond.wanted else "nein") if lang == "de" else ("yes" if cond.wanted else "no")
         return f"{_clean_name(name)}: {answer}"
     suffix = "(Freitext)" if lang == "de" else "(free text)"
-    return f"{name} {suffix}"
+    return f"{cond.text or name} {suffix}"

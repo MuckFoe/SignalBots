@@ -9,6 +9,7 @@ from datetime import date
 
 import free_text
 import listing_resolver
+import requirement_parse
 import trip_handlers
 import trip_parse as tp
 import trip_render
@@ -18,14 +19,18 @@ TRIP_KINDS = free_text.TRIP_KINDS
 
 
 def build_context(storage, scope_id: str) -> free_text.Context:
+    import requirement_store
+
     with storage._connect() as conn:
         ts.ensure_schema(conn)
-        names = tuple(s.trip.name for s in ts.list_trips(conn, scope_id))
+        trips = [s.trip for s in ts.list_trips(conn, scope_id)]
+        names = tuple(t.name for t in trips)
+        stored = [(t.name, tuple(r.name for r in requirement_store.of_trip(conn, scope_id, t.id))) for t in trips]
         question = ts.get_pending_question(conn, scope_id) is not None
     refs: list[str] = []
     for idx, row in enumerate(storage.list_listings(scope_id), start=1):
         refs.append(f"{idx}: {row['label']}")
-    return free_text.Context(names, tuple(refs), question)
+    return free_text.Context(names, tuple(refs), question, tuple((t, r) for t, r in stored if r))
 
 
 def _date(value):
@@ -105,7 +110,11 @@ def _requirement_intent(storage, scope_id: str, intent: free_text.Intent):
     if not intent.requirement:
         return tp.Clarify("unknown", [])
     if intent.kind == "trip_require":
-        return tp.TripRequire(trip=trip, name=intent.requirement, condition=intent.condition)
+        name, condition = intent.requirement, intent.condition
+        if condition and not any(c.isdigit() for c in condition) and isinstance(
+                requirement_parse.parse_condition(name, condition, "en"), requirement_parse.Unreadable):
+            name, condition = f"{name} {condition}", None  # FR24: "Piste" + "direkt" is one free-text need
+        return tp.TripRequire(trip=trip, name=name, condition=condition)
     return tp.TripUnrequire(trip=trip, name=intent.requirement)
 
 

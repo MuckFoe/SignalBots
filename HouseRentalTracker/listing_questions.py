@@ -56,8 +56,8 @@ def _from_file(plan, file, lang, names) -> str:
     if len(keys) == 1:
         value = used[0].value
     else:
-        value = "; ".join(f"{render.fact_label(k, lang) or k}: {next(f.value for f in used if f.fact_key == k)}"
-                          for k in keys)
+        shown = [(render.fact_label(k, lang), next(f.value for f in used if f.fact_key == k)) for k in keys]
+        value = "; ".join(f"{label}: {v}" if label else v for label, v in shown)  # a free note says it all itself
     return render.render_answer(value, used, lang, names)
 
 
@@ -306,6 +306,32 @@ def _rooms_answer(note: str) -> tuple[str, str] | None:
     return key, m.group(1)
 
 
+_HOUSE_PREFIX = re.compile(r"^\s*(?:haus|house|#)\s*\d+\s*(?::|hat|has|,)?\s*", re.I)
+_COUNT_PART = re.compile(r"^(?:\D*\s)?(\d{1,3})\s+((?:[a-zäöüß-]+\s+)?[a-zäöüß-]+)\s*[.!]*$", re.I)
+_OF_THEM = re.compile(r"\b(?:davon|of which|of them|nicht|not|statt|anstatt|instead)\b", re.I)
+
+
+def _count_parts(note: str) -> list[str]:
+    """["5 Schlafzimmer", "2 Bäder", "3 Toiletten"] for a note that only lists counts, else the note itself.
+
+    Every part must be one number and its thing, and one of them a room or guest count; "davon 2 mit
+    Balkon" or "nicht 4" belongs to the part before it, so such a note stays whole.
+    """
+    if _OF_THEM.search(note or ""):
+        return [note]
+    parts = [p.strip() for p in re.split(r"\s*[,;&+\n]\s*|\s+(?:und|and)\s+", _HOUSE_PREFIX.sub("", note or "")) if p.strip()]
+    found = [_COUNT_PART.match(p) for p in parts]
+    if len(parts) < 2 or not all(found) or not any(_rooms_answer(p) or _capacity_answer(p) for p in parts):
+        return [note]
+    return [f"{m.group(1)} {m.group(2)}" for m in found]
+
+
+def _free_key(note: str) -> str:
+    """``note:toiletten`` for a bare count, so a new count replaces the old one; else the first words."""
+    m = re.fullmatch(r"\s*\d{1,3}\s+([a-zäöüß-]+(?:\s+[a-zäöüß-]+)?)\s*[.!]*", note or "", re.I)
+    return f"note:{_slug(m.group(1) if m else note)}"
+
+
 def _as_requirement(item):
     """A ``Requirement`` as is; a bare requirement name is read with ``parse_condition``."""
     if hasattr(item, "cond"):
@@ -390,6 +416,8 @@ def _requirement_answer(note: str, requirements) -> tuple[str, str] | None:
         req = _as_requirement(item)
         if req is None or req.cond.kind not in ("yes_no", "text"):
             continue
+        if req.cond.kind == "text" and re.search(r"\d", req.cond.text or ""):
+            continue  # a count ("at least 2 toilets") is compared by the LLM, not by the word alone
         core = " ".join(w for w in _WORD_RX.findall(req.name.lower())
                         if w not in _NEG_WORDS | _YES_WORDS)
         if req.cond.kind == "yes_no":
@@ -419,7 +447,7 @@ def _note_key(note: str, requirement_names=()) -> str:
     answer = _capacity_answer(note) or _rooms_answer(note) or _requirement_answer(note, requirement_names)
     if answer:
         return answer[0]
-    return f"note:{_slug(note)}"
+    return _free_key(note)
 
 
 def _no_such_note_text(subject: str, lang: str) -> str:
@@ -479,10 +507,12 @@ def _fact_key_of(req) -> str | None:
         return req.cond.subject
     if req.cond.kind == "text":
         return requirement_check.text_note_key(req.cond)
+    if req.cond.kind == "number":
+        return requirement_check._NUMBER_FACT_KEY.get(req.cond.subject)
     return None
 
 
-def _recheck_lines(storage, conn, scope_id, listing_id, trips, key, lang) -> str:
+def _recheck_lines(storage, conn, scope_id, listing_id, trips, keys, lang) -> str:
     """FR10 (spec 014): re-decide the house for its trips; the changed result lines, or ''."""
     import requirement_check
     import requirement_render
@@ -494,14 +524,14 @@ def _recheck_lines(storage, conn, scope_id, listing_id, trips, key, lang) -> str
     for trip, _reqs in trips:
         before = requirement_store.get_results(conn, scope_id, trip.id, listing_id)
         results = requirement_check.check_house(storage, conn, scope_id, trip, row,
-                                                lookups_ok=False, ask_ok=False)
+                                                lookups_ok=False, ask_ok=False, ask_notes=True)
         changed = []
         for req, res in results:
             old = before.get(requirement_check._req_key(req))
             if old is not None:
                 if old[0] != res.status:
                     changed.append((req, res))
-            elif _fact_key_of(req) == key:
+            elif _fact_key_of(req) in keys or (res.source == "note" and res.fact is not None and res.fact.fact_key in keys):
                 changed.append((req, res))
         text = requirement_render.house_added_text(trip.name, changed, lang)
         if text:
@@ -510,8 +540,23 @@ def _recheck_lines(storage, conn, scope_id, listing_id, trips, key, lang) -> str
 
 
 def _save_note(conn, scope_id, listing_id, note, sender, lang, today, replace: bool, storage=None) -> str:
-    file = lf.get_file(conn, scope_id, listing_id)
+    """Store the note, one fact per count when it lists several, then re-decide the house once (FR10)."""
     trips = _trip_requirements(conn, scope_id, listing_id) if storage is not None else []
+    saved = [_store_note(conn, scope_id, listing_id, part, sender, lang, today, replace, trips)
+             for part in _count_parts(note)]
+    keys = {key for key, _reply in saved}
+    # A free note may answer a free-text requirement in other words: the LLM reads it.
+    free = any(k.startswith("note:") for k in keys)
+    trips = [(t, reqs) for t, reqs in trips
+             if any(_fact_key_of(r) in keys or (free and r.cond.kind == "text") for r in reqs)]
+    reply = "\n".join(text for _key, text in saved)
+    lines = _recheck_lines(storage, conn, scope_id, listing_id, trips, keys, lang) if trips else ""
+    return f"{reply}\n\n{lines}" if lines else reply
+
+
+def _store_note(conn, scope_id, listing_id, note, sender, lang, today, replace: bool, trips) -> tuple[str, str]:
+    """``(fact key, reply)`` of one stored note."""
+    file = lf.get_file(conn, scope_id, listing_id)
     value = note
     key = _vocabulary_key(note)
     if key is None:
@@ -519,9 +564,7 @@ def _save_note(conn, scope_id, listing_id, note, sender, lang, today, replace: b
         if answer:
             key, value = answer
         else:
-            key = f"note:{_slug(note)}"
-    # Only a note on a requirement's fact re-decides the house (FR10); any other replies as before.
-    trips = [(t, reqs) for t, reqs in trips if any(_fact_key_of(r) == key for r in reqs)]
+            key = _free_key(note)
     old = next((f for f in _existing_notes(file) if f.fact_key == key), None)
     if replace and old is None:
         first = _slug(note, 1)
@@ -531,14 +574,8 @@ def _save_note(conn, scope_id, listing_id, note, sender, lang, today, replace: b
     with conn:
         lf.upsert_note(conn, scope_id, listing_id, key, value, note, sender, today)
     if old is not None:
-        reply = render.note_changed_text(key, old.note_text or old.value, note, lang)
-    else:
-        reply = render.note_saved_text(key, note, lang)
-    if trips:
-        lines = _recheck_lines(storage, conn, scope_id, listing_id, trips, key, lang)
-        if lines:
-            reply += "\n\n" + lines
-    return reply
+        return key, render.note_changed_text(key, old.note_text or old.value, note, lang)
+    return key, render.note_saved_text(key, note, lang)
 
 
 def handle_free_text(storage, scope_id, sender, text, lang, today: date | None = None, intent=None) -> str | None:

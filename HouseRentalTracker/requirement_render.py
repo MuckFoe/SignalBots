@@ -45,6 +45,7 @@ _T = {
         },
         "added": "Trip \"{trip}\": requirement added: {req}.",
         "replaced": "Trip \"{trip}\": replaced \"{old}\" with \"{new}\".",
+        "already": "Trip \"{trip}\" already has this requirement: {req}.",
         "removed": "Trip \"{trip}\": requirement \"{name}\" removed.",
         "not_found": "{trip} has no requirement \"{name}\". Nothing changed.",
         "unreadable": "I could not read \"{text}\" as a requirement, so I stored nothing. How is it meant? "
@@ -90,6 +91,7 @@ _T = {
         },
         "added": "Reise \"{trip}\": Anforderung hinzugefügt: {req}.",
         "replaced": "Reise \"{trip}\": \"{old}\" durch \"{new}\" ersetzt.",
+        "already": "Reise \"{trip}\" hat diese Anforderung schon: {req}.",
         "removed": "Reise \"{trip}\": Anforderung \"{name}\" entfernt.",
         "not_found": "{trip} hat keine Anforderung \"{name}\". Nichts geändert.",
         "unreadable": "Ich konnte \"{text}\" nicht als Anforderung lesen und habe nichts gespeichert. "
@@ -156,7 +158,7 @@ def requirement_label(req, lang: str) -> str:
     if cond.subject == "guests":
         return _t(lang)["guests_req"].format(n=_fmt_number(cond.number or 0, _lang(lang)))
     if cond.kind == "text":
-        return req.name
+        return cond.text or req.name
     return describe(cond, req.name, _lang(lang))
 
 
@@ -211,6 +213,8 @@ def added_text(trip_name: str, req, lang: str, replaced=None) -> str:
     """FR2 / FR3: confirm a new requirement, echoing how it was understood; say so when it replaced one."""
     t = _t(lang)
     new = _settings_label(req, lang)
+    if replaced is not None and replaced.cond == req.cond:
+        return t["already"].format(trip=trip_name, req=new)
     if replaced is not None:
         return t["replaced"].format(trip=trip_name, old=_settings_label(replaced, lang), new=new)
     return t["added"].format(trip=trip_name, req=new)

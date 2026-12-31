@@ -97,6 +97,10 @@ sees a listing change.
   next to a guest word ("max. 8 Gäste", "Platz für 8 Personen", "sleeps 8",
   "up to 8 guests"), is stored as `max_guests` and decides the guest
   requirement (built 2026-12-30).
+  A note that only lists counts ("5 Schlafzimmer, 2 Bäder und 3 Toiletten") is
+  stored as one fact per count. For a free-text requirement the LLM also reads
+  the listing's free notes, with the same quote rule as FR22; a note decides
+  before the page, and is read again only when the notes change.
 
 **When it is checked**
 
@@ -150,6 +154,16 @@ sees a listing change.
 
 **Language**
 
+- **FR24** WHEN a member mentions in an ordinary message something the trip's
+  house has to suit ("we just decided we're bringing the cat") THE SYSTEM
+  SHALL have the LLM work out what the house needs and handle it as a
+  requirement (FR2), without a fixed list of possible requirements. A number
+  with a comparison for anything outside FR2's numeric subjects ("at least 2
+  toilets") is free text that the LLM compares with the page. The LLM is
+  given the names already stored for the chat's trips, so the same need in
+  other words keeps the stored name (FR3) and is not stored twice. With one
+  trip it is that one; with several and none named the bot asks. In a chat
+  without trips such a message gets no reply.
 - **FR23** WHEN a trip name in any trip request (commands and free text)
   does not match a trip by the usual rule (case and spaces ignored) THE SYSTEM
   SHALL ask the LLM which of the chat's trips is meant, and use it when the
@@ -158,7 +172,8 @@ sees a listing change.
   2027". With the LLM off or unreachable only the usual rule applies.
 - **FR16** THE SYSTEM SHALL understand settings and requirement requests as
   German or English free text and as short commands, reply in the chat's
-  language, and show requirement names as the members wrote them.
+  language, and show requirement names as the members wrote them, or the short
+  name the LLM gave a need that was only implied (FR24).
 
 ## Non-functional requirements
 

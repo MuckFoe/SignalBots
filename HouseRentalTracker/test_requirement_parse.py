@@ -82,6 +82,12 @@ class TextTests(unittest.TestCase):
 
 
 class RejectTests(unittest.TestCase):
+    def test_fr24_count_of_an_unlisted_thing_is_free_text(self):
+        cond = parse_condition("Toiletten", "mindestens 2", "de")
+        self.assertEqual((cond.kind, cond.text), ("text", "mindestens 2 Toiletten"))
+        self.assertEqual(describe(cond, "Toiletten", "de"), "mindestens 2 Toiletten (Freitext)")
+        self.assertIsInstance(parse_condition("Toiletten", "2", "de"), Unreadable)
+
     def test_fr5_bedrooms_nice(self):
         self.assertIsInstance(parse_condition("bedrooms", "nice", "en"), Unreadable)
 

@@ -1,5 +1,54 @@
 # Changelog
 
+## 2026-12-31 – Rental bot: wishes in your own words
+
+### For the groups
+
+Only the rental bot changed; chore and expense chats get no message.
+
+```rentals-de
+💬 Neu: Sagt einfach, was ihr braucht
+
+Habt ihr eine Reise angelegt, versteht der Bot jetzt auch Wünsche, die nebenbei fallen. Zum Beispiel:
+• „Wir nehmen doch den Hund mit“
+• „Oma kommt mit, sie sitzt im Rollstuhl“
+• „Ein Kamin wäre schön“
+• „Mindestens 2 Toiletten wären gut“
+
+Der Bot merkt sich das als Anforderung der Reise, sagt euch, was er verstanden hat, und prüft alle Häuser: ✓ erfüllt, ✗ nicht erfüllt, ? steht nicht auf der Seite. Habt ihr mehrere Reisen, nennt die Reise dazu.
+
+❌ Falsch verstanden? Schreibt z. B. „vergiss die Anforderung Küche“.
+
+🏠 Wisst ihr mehr als die Webseite, schreibt es in einem Satz: „Haus 1 hat 5 Schlafzimmer, 2 Bäder und 3 Toiletten“. Jede Zahl zählt einzeln, und eure Angabe geht vor.
+```
+
+```rentals-en
+💬 New: just say what you need
+
+Once you have created a trip, the bot also understands wishes you mention in passing. For example:
+• "We're taking the dog after all"
+• "Grandma is coming, she's in a wheelchair"
+• "A fireplace would be nice"
+• "At least 2 toilets would be good"
+
+The bot saves it as a requirement of the trip, tells you what it understood and checks every house: ✓ met, ✗ not met, ? not on the page. If you have several trips, name the trip.
+
+❌ Got it wrong? Write e.g. "forget the kitchen requirement".
+
+🏠 If you know more than the website, say it in one sentence: "House 1 has 5 bedrooms, 2 bathrooms and 3 toilets". Each number counts on its own, and what you say comes first.
+```
+
+### Under the hood
+
+- Spec 014 FR24: a message with no request gets a second, focused LLM question ("does this imply
+  something the house needs?"). Only in chats with a trip; it costs one more LLM call per such message.
+- Stored requirement names are in the prompt, so the same need in other words is not stored twice.
+  `_own_subject` keeps "at least 6 beds" from replacing "bedrooms".
+- Counts of unlisted things ("at least 2 toilets") are free text that the LLM compares with the page.
+- FR10: notes that list counts are split into one fact each; the LLM reads free notes for free-text
+  requirements (`answer_from_notes`, cached in `requirement_page_answer` under `notes:` keys).
+- New live eval: `evals/run_wish_eval.py`.
+
 ## 2026-12-31 – The bot replies when a group is renamed
 
 ### For the groups

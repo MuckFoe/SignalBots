@@ -95,7 +95,7 @@ class TripFreeTextTest(unittest.TestCase):
         self.say("trip new Summer")
         self.add_listings(1)
         self.say("pack it please", {"kind": "chatter"})
-        text = json.dumps(self.llm.prompts[-1])
+        text = json.dumps(self.llm.prompts[-2])  # the last one is the FR24 question
         self.assertIn("Summer", text)
         self.assertIn("trip_assign", text)
 
@@ -334,6 +334,65 @@ class RequirementKindsTest(unittest.TestCase):
                                      "condition": None})
         self.assertEqual((it.requirement, it.condition), ("Sauna", None))
         self.assertEqual(parsed, tp.TripRequire(trip="Skifahren", name="Sauna", condition=None))
+
+    def test_fr24_stored_requirements_are_in_the_prompt(self):
+        self.say("trip new Skiing")
+        self.say("we take the dog", {"kind": "trip_require", "requirement": "dogs allowed"})
+        self.say("hm", {"kind": "chatter"})
+        self.assertIn("dogs allowed", json.dumps(self.llm.prompts[-1]))
+
+    def test_fr24_same_need_again_is_not_stored_twice(self):
+        import requirement_store
+        self.say("trip new Skiing")
+        self.say("we take the dog", {"kind": "trip_require", "requirement": "dogs allowed"})
+        out = self.say("the pup comes too", {"kind": "trip_require", "requirement": "dogs allowed"})
+        self.assertIn("already has", out)
+        trip = ts.list_trips(self.conn, SCOPE)[0].trip
+        self.assertEqual(len(requirement_store.of_trip(self.conn, SCOPE, trip.id)), 1)
+
+    def test_fr24_wish_without_any_trip_is_silent(self):
+        llm_extract.set_client(FakeLlm({"kind": "trip_require", "requirement": "dogs allowed"}))
+        self.assertEqual(free_text.classify_plan("we take the dog", "en", free_text.Context()), [])
+
+    def test_fr24_chatter_is_asked_for_an_implied_need(self):
+        import trip_free_text
+        self.say("trip new Skiing")
+        answers = [{"kind": "chatter"}, {"about_trip": True, "needs": ["EV charging"]}]
+        real = llm_extract.complete_json
+        llm_extract.complete_json = lambda *a, **k: json.dumps(answers.pop(0))
+        self.addCleanup(setattr, llm_extract, "complete_json", real)
+        plan = free_text.classify_plan("Tom bought an electric car", "en", trip_free_text.build_context(self.storage, SCOPE))
+        self.assertEqual([(i.kind, i.requirement) for i in plan], [("trip_require", "EV charging")])
+
+    def test_fr24_need_not_about_the_trip_is_dropped(self):
+        import trip_free_text
+        self.say("trip new Skiing")
+        answers = [{"kind": "chatter"}, {"about_trip": False, "needs": ["pets allowed"]}]
+        real = llm_extract.complete_json
+        llm_extract.complete_json = lambda *a, **k: json.dumps(answers.pop(0))
+        self.addCleanup(setattr, llm_extract, "complete_json", real)
+        ctx = trip_free_text.build_context(self.storage, SCOPE)
+        self.assertEqual(free_text.classify_plan("our dog was at the vet", "en", ctx), [])
+
+    def test_fr24_beds_never_replace_stored_bedrooms(self):
+        self.say("trip new Skiing")
+        ctx = free_text.Context(("Skiing",), (), False, (("Skiing", ("bedrooms",)),))
+        for said, want in (("we need at least 6 beds", "beds"), ("mindestens 6 Schlafzimmer", "bedrooms")):
+            llm_extract.set_client(FakeLlm({"kind": "trip_require", "requirement": "bedrooms", "condition": "at least 6"}))
+            self.assertEqual(free_text.classify(said, "en", ctx).requirement, want)
+
+    def test_fr24_wish_with_several_trips_asks(self):
+        self.say("trip new Skiing")
+        self.say("trip new Summer")
+        out = self.say("we take the dog", {"kind": "trip_require", "requirement": "dogs allowed"})
+        self.assertIn("Skiing", out)
+        self.assertIn("Summer", out)
+
+    def test_fr24_wordy_condition_joins_the_name(self):
+        import trip_parse as tp
+        self.say("trip new Skiing")
+        _, parsed = self.to_intent({"kind": "trip_require", "requirement": "Piste", "condition": "direkt"})
+        self.assertEqual(parsed, tp.TripRequire(trip="Skiing", name="Piste direkt", condition=None))
 
     def test_require_keeps_condition_as_written(self):
         import trip_parse as tp

@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Optional
 
@@ -64,6 +64,7 @@ class FactView:
     route_status: Optional[str] = None       # 'no_route' | 'routing_down' when a routing lookup failed (FR19)
     has_text: bool = False                   # a kept page text exists (FR21), for the no_text / llm_down reason
     listing_row: object = None               # passed to window_search (FR17)
+    note_answers: dict = field(default_factory=dict)  # requirement id -> (verdict, note Fact), FR10
 
 
 def window_search(trip, listing_row, cond: Condition):
@@ -187,6 +188,9 @@ def decide(cond: Condition, view: FactView, trip, req_id: Optional[int] = None) 
         has = _yes_no_value(f.value)
         if has is not None:
             return Result(_status(has), f.value, f, f.mark)
+    if req_id in view.note_answers:
+        verdict, f = view.note_answers[req_id]
+        return Result(_status(verdict == "has"), f.note_text or f.value, f, "note")
     return _from_page_answer(view, req_id, True)
 
 
@@ -336,12 +340,13 @@ def _route(conn, scope_id: str, lid: int, trip, start_geo, coords, src, today: d
 
 
 def check_house(storage, conn, scope_id: str, trip, listing_row, *, lookups_ok: bool,
-                ask_ok: bool = True) -> list:
+                ask_ok: bool = True, ask_notes: bool = False) -> list:
     """Decide every requirement of ``trip`` for one house and save the results.
 
     Never loads the page (NFR). ``lookups_ok`` allows a geocode or routing call,
     stored as derived facts; without it only stored values count. ``ask_ok``
-    lets the LLM be asked about the kept page text when no fresh answer exists.
+    lets the LLM be asked about the kept page text and the free notes when no fresh
+    answer exists, ``ask_notes`` about the notes only.
     Returns ``[(Requirement, Result)]`` in requirement order, and nothing when the
     chat was deleted while the LLM or a lookup was asked (spec 016 FR7).
     """
@@ -376,8 +381,17 @@ def check_house(storage, conn, scope_id: str, trip, listing_row, *, lookups_ok: 
     file = lf.get_file(conn, scope_id, lid)
     has_text = page_store.get(conn, scope_id, lid) is not None
     view = FactView(file, snapshot, {}, drive_minutes, coords, start_geo, route_status, has_text, listing_row)
+    free_notes = [f for f in file if f.mark == "note" and f.fact_key.startswith("note:")]
     out = []
     for req in reqs:
+        if req.cond.kind == "text":
+            said = requirement_llm.answer_from_notes(conn, scope_id, lid, req.name, req.cond,
+                                                     [f.note_text or f.value for f in free_notes],
+                                                     ask_ok=ask_ok or ask_notes)
+            if said is not None and said.verdict != "not_stated":
+                hit = next((f for f in free_notes if requirement_llm.quoted_in(said.quote, f.note_text or f.value)), None)
+                if hit is not None:
+                    view.note_answers[req.id] = (said.verdict, hit)
         res = decide(req.cond, view, trip, req.id)
         if res.status == UNKNOWN and res.reason in _PAGE_REASONS and has_text:
             # Only now ask the page (FR22): a fact or note decides without the LLM.
