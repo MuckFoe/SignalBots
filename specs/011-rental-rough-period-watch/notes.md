@@ -287,6 +287,17 @@ read or baseline>)` (spec 016) says when that applies. `stay_changes` is
 restored with its untold rows marked as told through `watch_store.mark_sent`:
 keep that function.
 
+## Task 9 done (2026-12-31)
+
+`scrapers.py`: fewo-direkt left `HomeToGoAdapter.HOSTS`.
+`HomeToGoAdapter.check_stay(url, check_in, nights, guests)` → `StayAnswer`
+from `availabilityCheck` only: `isAvailable` true = free at `ppnEur` × nights
+(no fees), false = not free, an error or no answer = unknown.
+`ScraperRegistry.stay_reading(url, scope)` → `calendar` (fewo-direkt),
+`per_stay` (HomeToGo family) or None (generic or added websites, FR18).
+`test_check_stay.py` (9 tests). Not wired into a loop yet: HomeToGo rough
+watches need the per-stay picker (old `next_stay` order) in task 17.
+
 ## What is left (2026-12-31)
 
 tasks.md was written before spec 015 and the spec 007 watcher read fewo-direkt.

@@ -10,7 +10,9 @@ from urllib.parse import urlparse
 import requests
 
 import browser_fetch
+import browser_sites
 import llm_extract
+from page_tiers import StayAnswer
 from scrape_types import ScrapeResult
 from utils import hostname, nights_between
 
@@ -180,7 +182,6 @@ class HomeToGoAdapter:
         "casamundo.ch",
         "hometogo.de",
         "hometogo.com",
-        "fewo-direkt.de",
         "amivac.de",
         "bellevue-ferienhaus.de",
         "feries.fr",
@@ -190,8 +191,8 @@ class HomeToGoAdapter:
     def matches(self, url: str) -> bool:
         """A HomeToGo-family host and a HomeToGo rental id in the link.
 
-        fewo-direkt.de belongs to Vrbo now: its links (/ferienwohnung-ferienhaus/p1332801a)
-        carry no HomeToGo id, so they are read as a generic page.
+        fewo-direkt.de belongs to Vrbo now and is not in this family: it is read through the page
+        reader by its calendar (`browser_sites`, spec 011).
         """
         host = hostname(url)
         known = host in self.HOSTS or any(host.endswith(f".{h}") for h in self.HOSTS)
@@ -281,6 +282,34 @@ class HomeToGoAdapter:
             cleaning_fee=cleaning_fee,
             error=error,
         )
+
+
+    def check_stay(self, url: str, check_in: date, nights: int, guests: int):
+        """One stay through the availability call only (spec 011 task 9). The price is `ppnEur` times
+        the nights: `priceDetails` answers `price_not_available` for these stays (notes, 2026-12-28),
+        and the site's own total includes fees the call does not give."""
+        offer_id = extract_offer_id(url)
+        if not offer_id or nights < 1:
+            return StayAnswer("unknown", "failed")
+        parsed = urlparse(url if url.startswith("http") else f"https://{url}")
+        params = {"arrival": check_in.isoformat(), "duration": str(nights), "persons": str(guests),
+                  "_format": "json"}
+        answer = _request_json(f"{parsed.scheme}://{parsed.netloc}/booking/checkout/availabilityCheck/{offer_id}",
+                               params)
+        if not isinstance(answer, dict) or answer.get("hasErrors"):
+            return StayAnswer("unknown", "failed")
+        content = answer.get("content") or {}
+        available = content.get("isAvailable")
+        if available is False:
+            return StayAnswer("not_free", "answered")
+        if available is not True:
+            return StayAnswer("unknown", "unclear")
+        per_night = (content.get("pandaTracking") or {}).get("ppnEur")
+        try:
+            total = round(float(per_night) * nights, 2) if per_night is not None else None
+        except (TypeError, ValueError):
+            total = None
+        return StayAnswer("free", "answered", total_price=total)
 
 
 def _occupancy(item: dict, contains) -> int | None:
@@ -461,6 +490,15 @@ class ScraperRegistry:
             seen.add(adapter.adapter_id)
             adapters.append((adapter.adapter_id, adapter.display_name))
         return adapters
+
+    def stay_reading(self, url: str, scope_id: str = "") -> str | None:
+        """How a link can be asked about dates (spec 011 FR18): 'calendar' (fewo-direkt, one load per
+        rental answers every stay), 'per_stay' (the HomeToGo family, `check_stay`), or None for a
+        generic or added website, which cannot answer for dates."""
+        if browser_sites.site_for(url) is not None:
+            return "calendar"
+        adapter = self.detect(url, scope_id)
+        return "per_stay" if adapter is not None and hasattr(adapter, "check_stay") else None
 
     def detect(self, url: str, scope_id: str = "") -> ScraperAdapter | None:
         for adapter in self._candidates(scope_id):
