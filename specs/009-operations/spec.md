@@ -17,6 +17,8 @@ Mac mini on the same LAN runs the model that specs 006 and 008 use.
   *Deprecated* in spec 001). Every port binds to `127.0.0.1` only.
   Signal-api sends to `bot-router:5100/webhook` and WAHA to
   `/webhook/whatsapp`.
+  Every service names its DNS server, so that a container that starts before
+  the server's network is ready can still look up addresses.
 - **FR2** — Each bot keeps its own SQLite database on its own volume:
   `housechoretracker_bot-data` (chores.db), `rental-bot-data`, `router-data`,
   `whatsapp-sessions`, plus `housechoretracker_signal-cli-config` for the Signal

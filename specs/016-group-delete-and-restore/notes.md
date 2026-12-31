@@ -27,22 +27,24 @@
 - **Unknown membership:** a WhatsApp group whose participants do not tell is listed as `unknown`.
   Only an action on that group is refused; before, it blocked every WhatsApp group.
 
-## Live check on 2026-12-31 (read-only so far)
+## Live check on 2026-12-31
 
 - Signal server 0.100 has no `member` flag. Membership now comes from `members`; a left group stays
   listed with no members or only the others.
 - WhatsApp: WAHA 2026.9.2, WEBJS. `me` gives `id` and `lid`, participants are `@c.us`, the list is fast.
   One old group is listed with no participants although its `size` is 2.
-- After the server restart the WhatsApp session hung in `STARTING` for 40 minutes; restarting only the
-  `whatsapp-api` container fixed it, without a new login. The deploy should check for `WORKING`.
+- After the server restart five containers had no DNS server (they had started before the server's network
+  was ready): Signal could not leave a group (400) and the rental bot could not look up websites. WhatsApp
+  hung in `STARTING`, probably for the same reason. Restarting the containers fixed it;
+  `docker-compose.yml` now names the DNS server.
+- Leaving works on both. WhatsApp: 200, then listed with only the other participant. Signal: 204, then
+  listed without the bot's number. Both are seen as left at once.
 - No `chore_logs` rows without a chat. `RENTAL_OPERATOR_NUMBER` is not set.
 - Free text: rental phrases right. Chore eval: 122 of 124; "setz die gruppe zurück, wir wollen neu
   anfangen" is still taken for a deletion (which asks first), one other miss did not repeat in three runs.
 
 ## To check live (tasks 1 and 25)
 
-1. WhatsApp and Signal: leaving works, and what the group list shows for the group afterwards.
-2. Signal: quit gives 204.
-3. Both: what happens when the bot is the only admin or no longer a member.
-4. `/operator/*` through the published port 5100 answers 403 (Docker gateway address).
-5. `RENTAL_OPERATOR_NUMBER` is set on the server; otherwise operator messages only go to the log.
+1. Both: what happens when the bot is the only admin or no longer a member.
+2. `/operator/*` through the published port 5100 answers 403 (Docker gateway address).
+3. `RENTAL_OPERATOR_NUMBER` is set on the server; otherwise operator messages only go to the log.

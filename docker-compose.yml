@@ -1,8 +1,14 @@
+# Named here because a container that starts before the server's own network is
+# ready (after a reboot) otherwise gets no DNS server and never picks one up.
+x-dns: &dns
+  - 192.168.178.35
+
 services:
   signal-api:
     image: bbernhard/signal-cli-rest-api:latest
     container_name: signal-api
     restart: unless-stopped
+    dns: *dns
     environment:
       - MODE=json-rpc
       - RECEIVE_WEBHOOK_URL=http://bot-router:5100/webhook
@@ -15,6 +21,7 @@ services:
     image: devlikeapro/waha:latest
     container_name: whatsapp-api
     restart: unless-stopped
+    dns: *dns
     environment:
       - WAHA_API_KEY=${WHATSAPP_API_KEY:?set WHATSAPP_API_KEY in .env}
       - WAHA_DASHBOARD_USERNAME=admin
@@ -33,6 +40,7 @@ services:
       dockerfile: Dockerfile
     container_name: bot-router
     restart: unless-stopped
+    dns: *dns
     env_file:
       - .env
     environment:
@@ -62,6 +70,7 @@ services:
       dockerfile: Dockerfile
     container_name: chore-bot
     restart: unless-stopped
+    dns: *dns
     env_file:
       - .env
     environment:
@@ -84,6 +93,7 @@ services:
       dockerfile: Dockerfile
     container_name: rental-bot
     restart: unless-stopped
+    dns: *dns
     env_file:
       - .env
     environment:
@@ -109,6 +119,7 @@ services:
       dockerfile: Dockerfile
     container_name: expense-bot
     restart: unless-stopped
+    dns: *dns
     env_file:
       - .env
     environment:
