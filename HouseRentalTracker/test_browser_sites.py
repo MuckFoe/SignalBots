@@ -405,7 +405,35 @@ class RentalLoaderTest(LoaderTest):
         self.assertEqual(self.answer(date(2027, 7, 4), 7)["state"], "not_free")    # no arrival on a Sunday
         estimated = self.answer(date(2027, 7, 31), 7)
         self.assertEqual((estimated["state"], estimated["price_estimated"]), ("free", 1))
-        self.assertEqual(self.storage.get_calendar(URL, 10)[1], berlin(4, 10).isoformat(timespec="seconds"))
+        self.assertEqual(self.storage.get_calendar(URL, browser_sites.ANY_GUESTS)[1],
+                         berlin(4, 10).isoformat(timespec="seconds"))
+
+    def test_one_watcher_per_house_across_groups_guests_and_links(self):
+        """2026-12-31 (user): one load per house a day, whatever groups, trips, guest counts and
+        link spellings watch it."""
+        self.add()                                                      # group 1: 3-10 July, 10 guests
+        self.add(scope="group:h", check_in=date(2027, 10, 2), guests=8,
+                 url=URL + "?chkin=2027-10-02&chkout=2027-10-09&adults=8")  # group 2: October, 8 guests
+        self.add_rough(date(2027, 9, 1), date(2027, 9, 30), (7,), scope="group:r", guests=6,
+                       url=URL.replace("https://www.", "https://") + "/")
+        self.assertEqual(sum(self.tick(berlin(4, hour)) for hour in range(7, 23)), 1)
+        self.assertEqual(len(self.reader.calls), 1)
+        self.assertEqual(self.reader.windows, [("2027-07", 4)])         # July to October, every watch
+        self.assertIn("chkin=2027-07-03&chkout=2027-07-10&adults=10", self.reader.calls[0][0])
+        self.assertEqual(self.answer(date(2027, 7, 3), 7)["price_estimated"], 0)   # the dated stay: exact
+        october = self.storage.get_page_answer(URL + "?chkin=2027-10-02&chkout=2027-10-09&adults=8",
+                                               "2027-10-02", 7, 8)
+        self.assertEqual((october["state"], october["price_estimated"]), ("free", 1))
+        september = self.storage.get_page_answer(URL.replace("https://www.", "https://") + "/", "2027-09-04", 7, 6)
+        self.assertEqual(september["state"], "free")
+        self.assertEqual(self.tick(berlin(5, 7)), 1)                    # again once the next day
+
+    def test_house_key_ignores_link_spelling(self):
+        site = browser_sites.FewoDirekt()
+        keys = {site.house(u) for u in (URL, URL + "?adults=2", URL + "/", URL.replace("www.", ""),
+                                        URL.replace("ferienwohnung-ferienhaus", "de-de/ferienwohnung"))}
+        self.assertEqual(len(keys), 1)
+        self.assertNotEqual(site.house(URL), site.house(VILLA))
 
     def test_fr12_exact_and_rough_on_one_rental_share_the_load(self):
         self.add()  # exact 3-10 July
@@ -446,7 +474,7 @@ class RentalLoaderTest(LoaderTest):
         answers = {key: {"read_at": "x", "state": "not_free"} for key in rental.stays}
         pick = lambda: browser_sites.dated_stay(self.storage, rental, answers, berlin(4, 10))  # noqa: E731
         self.assertEqual(pick().check_in, date(2027, 7, 1))  # nothing known: the earliest
-        self.storage.save_calendar(URL, 10, self.reader.calendar, berlin(4, 9))
+        self.storage.save_calendar(URL, browser_sites.ANY_GUESTS, self.reader.calendar, berlin(4, 9))
         self.assertEqual(pick(), july3)  # the earliest the calendar allows an arrival on
         answers[july31.key], answers[july3.key] = free(4375.0), free(4200.0)
         self.assertEqual(pick(), july3)  # the cheapest free one

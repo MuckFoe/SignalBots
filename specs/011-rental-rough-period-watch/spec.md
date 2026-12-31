@@ -92,8 +92,11 @@ compares stays, not single days.
   one at a time, between 07:00 and 23:00 German time, at most one ordinary load
   an hour (about 17 a day) plus spec 015's last-resort loads. The trial
   (2026-12-30) showed that faster loads are refused. On fewo-direkt one
-  calendar load per rental a day covers every stay, so a full check takes a day
-  however long the period is. On the date picker the reader only opens it and
+  calendar load per house a day covers every stay, so a full check takes a day
+  however long the period is. One watcher per house (decided 2026-12-31): the
+  load covers every watch on the house in every chat and trip, whatever its
+  guest count or way of writing the link; a stay whose guest count differs
+  from the load's gets the answer for its dates and its price as an estimate. On the date picker the reader only opens it and
   pages the months, which sends the site no data request (probe 2026-12-31).
   Sites read per stay: new watches first, then free stays, then the longest
   unchecked.

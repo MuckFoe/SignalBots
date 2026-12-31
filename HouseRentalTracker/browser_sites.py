@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Iterable
 from urllib.parse import urlsplit
@@ -77,6 +77,14 @@ class FewoDirekt:
 
     def matches(self, url: str) -> bool:
         return _host(url) == self.site
+
+    def house(self, url: str) -> str:
+        """One link per house, however the watch spelled it (dates, guests, www, a slash, the path
+        before the house number): the key of one watcher per house (2026-12-31)."""
+        number = re.search(r"/p(\d+)(?:[/?#]|$)", url)
+        if number:
+            return f"https://www.{self.site}/ferienwohnung-ferienhaus/p{number.group(1)}"
+        return url.split("?")[0].split("#")[0].rstrip("/")
 
     def page_request(self, url: str, check_in: date, nights: int, guests: int) -> tuple[str, list[str]]:
         leave = check_in + timedelta(days=nights)
@@ -219,9 +227,13 @@ def apply_answer(storage, url: str, check_in: date, check_out: date, guests: int
 
 # --- the background loader --------------------------------------------------------------------
 #
-# fewo-direkt (spec 011 calendar mode, task 10): the unit of a load is a rental, a link with a guest
-# count. One load reads its date calendar and answers every stay of every listing on it, exact and
-# rough. The link is dated for one stay, which also gets the page's exact total.
+# fewo-direkt (spec 011 calendar mode, task 10): the unit of a load is a rental, one house. One load a
+# day reads its date calendar and answers every stay of every listing on it, in every chat, exact
+# and rough, for any guest count (2026-12-31: one watcher per house). The link is dated for one
+# stay and its guests, which also gets the page's exact total; stays with other guests get the
+# answer for their dates, a price only as an estimate.
+
+ANY_GUESTS = 0  # a house's calendar is stored once, not per guest count
 
 
 @dataclass(frozen=True)
@@ -242,8 +254,7 @@ class Stay:
 
 @dataclass
 class Rental:
-    url: str
-    guests: int
+    url: str                                    # the house's link (FewoDirekt.house)
     rows: list = field(default_factory=list)
     stays: dict = field(default_factory=dict)   # Stay.key -> Stay
     exact: set = field(default_factory=set)     # keys of stays an exact watch asks for
@@ -269,13 +280,14 @@ def stays_of(poller, row, today: date) -> list[Stay]:
 
 
 def rentals_of(storage, poller, adapter, today: date) -> dict[tuple, Rental]:
-    """(link, guests) -> the listings and future stays on it, for `adapter`'s site."""
+    """house link -> the listings and future stays on it, for `adapter`'s site."""
     rentals: dict[tuple, Rental] = {}
     for row in storage.list_all_active_listings():
         if not adapter.matches(row["url"]) or ("ended_at" in row.keys() and row["ended_at"]):
             continue
         for stay in stays_of(poller, row, today):
-            rental = rentals.setdefault((stay.url, stay.guests), Rental(stay.url, stay.guests))
+            house = adapter.house(stay.url)
+            rental = rentals.setdefault(house, Rental(house))
             if all(other["id"] != row["id"] for other in rental.rows):
                 rental.rows.append(row)
             rental.stays[stay.key] = stay
@@ -286,7 +298,7 @@ def rentals_of(storage, poller, adapter, today: date) -> dict[tuple, Rental]:
 
 def _last_read(storage, rental: Rental, answers: dict) -> str | None:
     """When the rental was last loaded: its calendar, else the newest answer of its stays."""
-    _, calendar_at = storage.get_calendar(rental.url, rental.guests)
+    _, calendar_at = storage.get_calendar(rental.url, ANY_GUESTS)
     read = [a["read_at"] for a in answers.values() if a and a.get("read_at")]
     return max([t for t in [calendar_at, *read] if t], default=None)
 
@@ -312,11 +324,11 @@ def next_rental(storage, poller, adapter, now: datetime) -> tuple[Rental, dict] 
         answers = {key: storage.get_page_answer(*key) for key in rental.stays}
         rank = _rank_rental(storage, rental, answers, now)
         if rank is not None:
-            ranked.append((rank, rental.url, rental.guests, rental, answers))
+            ranked.append((rank, rental.url, rental, answers))
     if not ranked:
         return None
-    best = min(ranked, key=lambda item: item[:3])
-    return best[3], best[4]
+    best = min(ranked, key=lambda item: item[:2])
+    return best[2], best[3]
 
 
 def _recently_free(storage, rental: Rental, now: datetime) -> dict[tuple, str]:
@@ -337,7 +349,7 @@ def dated_stay(storage, rental: Rental, answers: dict, now: datetime) -> Stay:
     became free, else the cheapest free one with only an estimate, else the earliest. Among never
     answered and earliest, exact watches go first, then stays whose arrival the stored calendar
     allows (a rough period starts on any weekday, a house may take arrivals only on Saturdays)."""
-    days, _ = storage.get_calendar(rental.url, rental.guests)
+    days, _ = storage.get_calendar(rental.url, ANY_GUESTS)
     arrivals = {day["date"] for day in days if day.get("selectable")}
     stays = sorted(rental.stays.values(), key=lambda s: (s.key not in rental.exact,
                                                          s.check_in.isoformat() not in arrivals, s.check_in, s.nights))
@@ -404,7 +416,7 @@ def answer_from_calendar(storage, poller, adapter, now: datetime) -> int:
     today = now.astimezone(BERLIN).date()
     answered = 0
     for rental in rentals_of(storage, poller, adapter, today).values():
-        days, read_at = storage.get_calendar(rental.url, rental.guests)
+        days, read_at = storage.get_calendar(rental.url, ANY_GUESTS)
         if not days or now - datetime.fromisoformat(read_at) >= REFRESH:
             continue
         for key, stay in rental.stays.items():
@@ -431,7 +443,8 @@ def _tick_site(storage, poller, adapter, now, report, load, signal_client) -> in
     rental, before = due
     dated = dated_stay(storage, rental, before, now)
     asked_scopes = sorted({a["asked_scope"] for a in before.values() if a and a.get("asked_scope")})
-    listing = {"id": rental.rows[0]["id"], "url": rental.url, "guests": rental.guests}
+    row = next((r for r in rental.rows if r["url"] == dated.url), rental.rows[0])
+    listing = {"id": row["id"], "url": dated.url, "guests": dated.guests}
     window = adapter.calendar_request(s.dates for s in rental.stays.values())
     facts: dict[str, Any] = {}
     page: dict[str, Any] = {}
@@ -451,11 +464,13 @@ def _tick_site(storage, poller, adapter, now, report, load, signal_client) -> in
         logger.info("Browser read of %s %s: %s", adapter.site, dated.check_in, answer.outcome)
         return 1 if answer.outcome in ("refused", "failed") else 0
     if page["calendar"]:
-        storage.save_calendar(rental.url, rental.guests, page["calendar"], now)
+        storage.save_calendar(rental.url, ANY_GUESTS, page["calendar"], now)
     answers = adapter.stay_answers(page["text"], page["calendar"], dated.dates,
                                    [s.dates for s in rental.stays.values()])
     for key, stay in rental.stays.items():
         result = answers[stay.dates]
+        if stay.guests != dated.guests and result.total_price is not None:
+            result = replace(result, price_estimated=True)  # the page's total was for other guests
         if result.outcome == "answered":
             storage.save_page_answer(*key, result.state, result.total_price, result.currency,
                                      facts if stay == dated else {}, now, price_estimated=result.price_estimated)

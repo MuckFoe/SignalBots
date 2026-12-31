@@ -77,7 +77,7 @@ For a rough watch `check_in` / `check_out` hold the first and last day of the
 period.
 
 ```sql
-CREATE TABLE calendars (               -- the last calendar per rental and guest count
+CREATE TABLE calendars (               -- the last calendar per house (guests = 0: any)
   url TEXT NOT NULL, guests INTEGER NOT NULL, day TEXT NOT NULL,
   state TEXT NOT NULL,                 -- available | unavailable | am-unavailable | pm-unavailable
   selectable INTEGER NOT NULL, price REAL, read_at TEXT NOT NULL,
@@ -175,8 +175,11 @@ clock is UTC; add `tzdata`). When a load may happen is decided by spec 015's
 `browser_sites` loop already works this way, and spec 015's `reads` table keeps
 the count across restarts.
 
-- *fewo-direkt (calendar, re-cut 2026-12-31):* the unit is a rental (link and
-  guest count). It is due when its calendar is 20 hours old or a chat asked by
+- *fewo-direkt (calendar, re-cut 2026-12-31):* the unit is a rental, one house
+  (`FewoDirekt.house`: the link by its house number, so dates, guests, www or a
+  slash in the link don't matter), with every watch on it in every chat. The
+  dated link uses the dated stay's guest count; other guest counts get the
+  answer for their dates, their price marked estimated. It is due when its calendar is 20 hours old or a chat asked by
   hand; order: asked by hand, never read, oldest calendar. The load's link is
   dated for one stay: asked by hand, else just became free, else the cheapest
   free, else the earliest. The calendar runs from the first to the last month any
