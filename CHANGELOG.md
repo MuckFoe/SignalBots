@@ -1,5 +1,70 @@
 # Changelog
 
+## 2026-12-31 – The bot replies when a group is renamed
+
+### For the groups
+
+```chores-de
+✏️ Neu: Der Bot merkt, wenn ihr eure Gruppe umbenennt
+
+Gebt ihr der Gruppe einen neuen Namen, antwortet der Bot einmal kurz, z. B.:
+„Neuer Gruppenname: „WG Bad“. Ich bin weiter für euch da.“
+
+Ihr müsst dafür nichts tun. Alles bleibt, wie es ist: Der Bot kennt eure Gruppe weiter, auch mit neuem Namen.
+```
+
+```chores-en
+✏️ New: the bot notices when you rename your group
+
+When you give the group a new name, the bot replies once, e.g.:
+"New group name: "Flat 3B". I'm still here for you."
+
+You don't need to do anything. Everything stays as it is: the bot still knows your group under its new name.
+```
+
+```rentals-de
+✏️ Neu: Der Bot merkt, wenn ihr eure Gruppe umbenennt
+
+Gebt ihr der Gruppe einen neuen Namen, antwortet der Bot einmal kurz, z. B.:
+„Neuer Gruppenname: „WG Bad“. Ich bin weiter für euch da.“
+
+Ihr müsst dafür nichts tun. Alles bleibt, wie es ist: Der Bot kennt eure Gruppe weiter, auch mit neuem Namen.
+```
+
+```rentals-en
+✏️ New: the bot notices when you rename your group
+
+When you give the group a new name, the bot replies once, e.g.:
+"New group name: "Flat 3B". I'm still here for you."
+
+You don't need to do anything. Everything stays as it is: the bot still knows your group under its new name.
+```
+
+```expenses-de
+✏️ Neu: Der Bot merkt, wenn ihr eure Gruppe umbenennt
+
+Gebt ihr der Gruppe einen neuen Namen, antwortet der Bot einmal kurz, z. B.:
+„Neuer Gruppenname: „WG Bad“. Ich bin weiter für euch da.“
+
+Ihr müsst dafür nichts tun. Alles bleibt, wie es ist: Der Bot kennt eure Gruppe weiter, auch mit neuem Namen.
+```
+
+```expenses-en
+✏️ New: the bot notices when you rename your group
+
+When you give the group a new name, the bot replies once, e.g.:
+"New group name: "Flat 3B". I'm still here for you."
+
+You don't need to do anything. Everything stays as it is: the bot still knows your group under its new name.
+```
+
+### Under the hood
+
+- Spec 001 FR16: the router keeps each group's last known name (`group_names` in router.db), from
+  Signal group updates and messages, WAHA's `group.v2.update` (now in `WHATSAPP_HOOK_EVENTS`) and
+  both group lists a minute after it starts. A new name gets one reply in the bot's language;
+  members, descriptions, first sight, groups without a bot, moved or deleted groups stay silent.
+
 ## 2026-12-31 – fewo-direkt: one watcher per house (operator only)
 
 ### Under the hood
