@@ -43,8 +43,15 @@
 - Free text: rental phrases right. Chore eval: 122 of 124; "setz die gruppe zurück, wir wollen neu
   anfangen" is still taken for a deletion (which asks first), one other miss did not repeat in three runs.
 
-## To check live (tasks 1 and 25)
+## Release on 2026-12-31
 
-1. Both: what happens when the bot is the only admin or no longer a member.
-2. `/operator/*` through the published port 5100 answers 403 (Docker gateway address).
-3. `RENTAL_OPERATOR_NUMBER` is set on the server; otherwise operator messages only go to the log.
+- Deployed at 16:56, announced to all three groups in use. Specs 011 (tasks 5, 6, 8, 9, 10) went along.
+- Tested live: operator deletion and restore into another WhatsApp group; deletion from the chat with the
+  command (Signal) and in a WhatsApp group. No other chat lost data (row hashes before and after).
+- `/operator/*` through the published port answers 403.
+- After a deploy that recreates `whatsapp-api`, WhatsApp needs about a minute; until then the group list fails.
+
+## Still open
+
+1. What happens when the bot is the only admin of a group (not tested).
+2. `RENTAL_OPERATOR_NUMBER` is not set on the server; operator messages only go to the log.

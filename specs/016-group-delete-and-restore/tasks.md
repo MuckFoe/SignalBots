@@ -20,7 +20,7 @@ spec under **Files** updates it in the same commit (`CLAUDE.md`).
 
 ## Checklist
 
-- [ ] **1** — `[P]` Live check: leaving and listing groups on Signal and WhatsApp
+- [x] **1** — `[P]` Live check: leaving and listing groups on Signal and WhatsApp
 - [x] **2** — `[P]` Backup engine, first used by the expense bot
 - [x] **3** — `[P]` Backup files: write, check, list, expire, remove
 - [x] **4** — `[P]` Delete commands, texts and router tables
@@ -44,7 +44,7 @@ spec under **Files** updates it in the same commit (`CLAUDE.md`).
 - [x] **22** — `[P]` Release broadcast skips deleted chats
 - [x] **23** — `[P]` End-to-end test with all bots
 - [x] **24** — Changelog entry
-- [ ] **25** — Deploy, live check, broadcast
+- [x] **25** — Deploy, live check, broadcast
 
 ## Tasks
 
