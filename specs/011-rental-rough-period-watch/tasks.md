@@ -33,7 +33,7 @@ touches a live site or the live model.
 - [x] **7** — `[P]` LLM client takes any schema
 - [ ] **8** — `[P]` Read free text with the LLM
 - [ ] **9** — `[P]` Ask any site for one stay
-- [ ] **10** — `[P]` Pick the next stay and keep the pace
+- [ ] **10** — `[P]` Pick the next load and keep the pace
 - [ ] **11** — `[P]` Move the stored fewo-direkt rentals over
 - [ ] **12** — `[P]` Record answers, changes and failed days
 - [ ] **13** — `[P]` Add dialogue: period and lengths
@@ -95,27 +95,33 @@ touches a live site or the live model.
 
 ### 5. `[P]` Tables and storage functions
 
+*Re-cut 2026-12-31 for the calendar (notes, "Decision: one calendar load per house a day").*
+
 - **Plan:** Data model. **Spec:** FR7, FR16.
 - **Files:** `HouseRentalTracker/storage.py`, `HouseRentalTracker/test_stays_storage.py`
 - **Depends on:** 3 (go)
-- **Do:** the new `listings` and `pending_listing_adds` columns, `stays`, `stay_changes`, `page_loads`, and the functions later tasks need to read and write them, including adding a rough watch.
+- **Do:** the new `listings` and `pending_listing_adds` columns; `calendars` (the last calendar per rental and guest count); `page_answers` gets `price_estimated` and `tries`; `stay_changes`; the functions later tasks need, including adding a rough watch. No `stays` table: a stay's state is its `page_answers` row, shared by every chat that watches it. No `page_loads`: spec 015's `reads` counts loads.
 - **Acceptance:**
-  - A database with today's schema and two rentals opens with all rows unchanged and `kind = 'exact'`; opening it again changes nothing.
-  - *FR16* — `remove` on a rough watch leaves no row in `stays` or `stay_changes`.
-  - A rough watch and its stays survive moving the group to another chat id.
-  - `page_loads` older than 14 days are deleted.
+  - A database with today's schema and two rentals opens with all rows unchanged and `kind = 'exact'`; existing `page_answers` rows keep their values with `price_estimated = 0`; opening it again changes nothing.
+  - Saving a calendar replaces the rental's earlier one for that guest count; reading it back gives the same days in date order.
+  - *FR16* — `remove` on a rough watch leaves no row in `stay_changes`; `page_answers` and `calendars` stay while another chat still watches the rental, and go when none does.
+  - A rough watch survives moving the group to another chat id.
 
 ### 6. `[P]` fewo-direkt adapter
 
-- **Plan:** `fewo_direkt.py`. **Spec:** FR9, FR12, FR13.
-- **Files:** `HouseRentalTracker/fewo_direkt.py`, `HouseRentalTracker/test_fewo_direkt.py`
+*Re-cut 2026-12-31 for the calendar. Started: `browser_sites.FewoDirekt.read_text`, `read_calendar` (e5c0025) and the reader's `calendar_months`.*
+
+- **Plan:** `browser_sites.py` (`FewoDirekt`), Contracts (page reader). **Spec:** FR7, FR9, FR12, FR13.
+- **Files:** `HouseRentalTracker/browser_sites.py`, `HouseRentalTracker/page_reader_client.py`, their tests; `macmini/page-reader/reader.py`, `test_reader.py`
 - **Depends on:** 3 (page texts)
-- **Do:** builds the dated link, calls the page reader, turns the text into a `StayAnswer`.
+- **Do:** the dated link asks for the calendar (`calendar_months`, `calendar_from`); the client passes the calendar on; the reader pages *back* to `calendar_from` when the link's month is later. `stay_answers(text, calendar, dated, stays)` gives every stay its answer from one load.
 - **Acceptance:**
-  - *FR12* — the saved text for 2–9 October 2027 gives free and 9,984 € in total.
-  - The saved texts for no check-in, booked and minimum stay give `not_free`.
-  - *FR13* — an unknown wording, free without a price, a timeout, a 409 or missing settings gives `unknown`, never `not_free`; unknown wording is logged with a short excerpt.
+  - *FR12* — the saved text for 2–9 October 2027 gives free and 9,984 € in total, not estimated.
+  - *FR7* — a calendar with 6–10 October booked and 500 € a night gives, for October and 7 nights, arrivals 1–10 not free and 11–24 free at an estimated 3,500 €.
+  - The dated stay's text wins over the calendar: its exact total replaces the estimate, and "kein Check-in möglich" or a minimum-stay wording makes it not free although the calendar says free.
+  - *FR13* — no calendar (picker did not open), a missing day, an arrival without a price, unknown wording, a timeout, a 409 or missing settings give `unknown` for the stays concerned, never `not_free`.
   - A price in the page's other offers or reviews is never taken as the total.
+  - Reader: with `calendar_from` two months before the link's month it clicks back twice, then forward; a refusal while paging makes the load `refused`. One live load confirms that paging back sends no data request before task 10 relies on it.
 
 ### 7. `[P]` LLM client takes any schema
 
@@ -141,25 +147,31 @@ touches a live site or the live model.
 
 ### 9. `[P]` Ask any site for one stay
 
-- **Plan:** `scrapers.py` (`check_stay`, `StayAnswer`). **Spec:** FR7, FR12, FR18.
+*Re-cut 2026-12-31: fewo-direkt is no longer asked per stay (task 6), so this task is the HomeToGo family and the registry.*
+
+- **Plan:** `scrapers.py` (`check_stay`, `StayAnswer`). **Spec:** FR7, FR18.
 - **Files:** `HouseRentalTracker/scrapers.py`, `HouseRentalTracker/test_check_stay.py`
 - **Depends on:** 6
-- **Do:** fewo-direkt leaves the HomeToGo host list and gets its own adapter. HomeToGo's `check_stay` uses only the availability and price calls. Generic and added websites cannot answer for dates.
+- **Do:** fewo-direkt leaves the HomeToGo host list (it is read by `browser_sites`). HomeToGo's `check_stay` uses only the availability call and takes the price from `ppnEur` × nights (notes, "HomeToGo check"). The registry says for each link how it is read: by calendar, per stay, or not for dates.
 - **Acceptance:**
-  - A fewo-direkt link is detected as `fewo_direkt`, a Casamundo link still as `hometogo`.
-  - HomeToGo answers `free` with a price, `not_free`, and `unknown` on an error.
-  - *FR18* — the registry says for each link whether stays can be asked for; for a generic page it cannot. If task 3 ruled HomeToGo out, the same holds there.
+  - A fewo-direkt link is no longer `hometogo`; a Casamundo link still is.
+  - HomeToGo answers `free` with a price, `not_free`, and `unknown` on an error; `priceDetails` is never called.
+  - *FR18* — for a generic page the registry says it cannot answer for dates.
 
-### 10. `[P]` Pick the next stay and keep the pace
+### 10. `[P]` Pick the next load and keep the pace
 
-- **Plan:** `stay_checker.py` (`next_stay`, `next_gap`), Behaviour (Checking). **Spec:** FR7, FR12, FR14, Gentle.
-- **Files:** `HouseRentalTracker/stay_checker.py`, `HouseRentalTracker/test_stay_checker.py`
-- **Depends on:** 5
-- **Do:** order, and the pace through spec 015's `page_tiers` caps (not an own daily limit or random gaps), day window in German time, site closed after a refusal.
-- **Acceptance** (fixed clock, seeded randomness):
-  - *Gentle — Given 150 stays due on one site, then no two ordinary loads are less than an hour apart* (spec 015's caps), none outside 07:00–23:00, also after a restart at noon and on the days the clocks change.
-  - Never answered stays come first, then free ones, then the oldest; a stay with an arrival in the past is never picked.
-  - *FR12* — an exact fewo-direkt rental is picked once a day.
+*Re-cut 2026-12-31 for the calendar: fewo-direkt picks the next rental, not the next stay.*
+
+- **Plan:** `browser_sites.py` (`next_rental`, `tick`), Behaviour (Checking). **Spec:** FR7, FR12, FR14, Gentle.
+- **Files:** `HouseRentalTracker/browser_sites.py`, `HouseRentalTracker/test_browser_sites.py`
+- **Depends on:** 5, 6
+- **Do:** fewo-direkt: a rental (link and guest count) is due when its calendar is 20 hours old or a chat asked by hand. One load reads it: the link is dated for one stay (asked by hand, else one that just became free, else the cheapest free, else the earliest), the calendar runs from the first to the last month any watch wants (at most 24), and every stay of every watch on that rental, rough or exact, gets its answer from it (task 6). Pace through spec 015's `page_tiers` caps. HomeToGo keeps one stay per check, through `check_stay`.
+- **Acceptance** (fixed clock):
+  - *Gentle — Given two fewo-direkt rentals with rough watches, then there are two loads a day*; 150 stays on one rental need one load. No two ordinary loads are less than an hour apart (spec 015's caps), none outside 07:00–23:00, also after a restart at noon.
+  - Rentals asked by hand come first, then never read, then the oldest calendar; a stay with an arrival in the past is never asked for.
+  - The dated stay is picked in the order above, and a stay outside the calendar's months is never picked.
+  - *FR12* — an exact fewo-direkt rental is read once a day, from the same load as the rough watches on that rental.
+  - A rough watch added to a rental whose calendar is from today gets its answers without a load.
   - *FR14 — Given the site refuses the third load of a day, then there is no fourth load that day*; other sites go on.
 
 ### 11. `[P]` Move the stored fewo-direkt rentals over
@@ -167,7 +179,7 @@ touches a live site or the live model.
 - **Plan:** Data model (on start). **Spec:** FR12.
 - **Files:** `HouseRentalTracker/storage.py`, `HouseRentalTracker/test_stays_storage.py`
 - **Depends on:** 5, 6
-- **Do:** on start, stored fewo-direkt rentals change from adapter `hometogo` to `fewo_direkt` and get one row in `stays`.
+- **Do:** on start, stored fewo-direkt rentals change from adapter `hometogo` to `fewo_direkt` and are due for a calendar load.
 - **Acceptance:**
   - *FR12* — two rentals like the live ones (15–29 August 2027, 10 guests) keep name, dates and details, and are due for a check.
   - A Casamundo rental is untouched; a second start changes nothing.
@@ -206,7 +218,7 @@ touches a live site or the live model.
 - **Acceptance:**
   - *FR4 — Given "irgendwann im dritten Quartal, ein bis zwei Wochen", then the confirmation shows 1 July to 30 September and 7 and 14 nights*, plus guests, the number of stays and about how many days a full check takes.
   - *FR5 — Given a confirmation, when the answer is no, then nothing is saved and the bot asks for the period again.*
-  - *FR7* — a yes for October and 7 nights stores 24 stays.
+  - *FR7* — a yes for October and 7 nights saves a watch with 24 stays, answered by the rental's next calendar load.
   - An exact add still ends after a no, as today; a fewo-direkt add with exact dates is saved and due for a check.
 
 ### 15. `[P]` Messages: changes, summary, unreadable, ended

@@ -182,10 +182,13 @@ Gentle, out of scope):
    Almhütte (p11203372) with a link from July 2027, to see a real booking
    (August "kein Check-in möglich") in the calendar. Counts as that hour's
    ordinary load.
-2. Re-cut tasks 5, 6, 9, 10: per rental a day, `next_stay` → "next rental";
-   store the calendar (a `calendar_days` table per URL and guests, or the
-   stays from it in `page_answers`); spec 007's exact-date watches read from
-   the same calendar.
+2. ~~Re-cut tasks 5, 6, 9, 10~~ **Done 2026-12-31** (tasks.md, plan.md): no
+   `stays`/`page_loads` tables; a stay's state is its `page_answers` row; new
+   `calendars` table; task 6 adds `calendar_from` (paging back, needs one live
+   check) and `stay_answers` (dated stay's text beats the calendar); task 9 is
+   HomeToGo plus the registry; task 10 picks the next *rental*, dates the link
+   for one stay, and every watch on that rental reads from the load. Task 12 and
+   later still name `stay_checker.py`; they keep it for recording and messages.
 3. Still open: does the calendar depend on the guest count; paging back.
 
 ## What is left (2026-12-31)

@@ -8,7 +8,7 @@ Plan for `spec.md` (approved 2026-12-28). Written 2026-12-28.
 |---|---|
 | Bot's headless Chromium in the container, faked user agent | Page loads, its data requests get 429 |
 | Real Chrome driven by a script on a Mac, visible window, nothing disguised, one load | 21 of 21 data requests OK; "Deine Daten sind verfügbar", 9.984 €; 5 s |
-| fewo-direkt calendar | Does not mark booked days, so stays must be asked for one by one |
+| fewo-direkt calendar | ~~Does not mark booked days~~ Wrong: the date picker holds every day's state and price, and comes with the page load (probe 2026-12-31). One load per rental a day covers every stay |
 | Mac mini | Never sleeps, user logged in automatically, `uv` present, Chrome **not** installed |
 
 **Settled by the trial (2026-12-30):** fewo-direkt refuses twelve loads an hour
@@ -34,18 +34,18 @@ HomeToGo fails, it is treated like a generic site (FR18) and the user is told.
 
 ```
 Mac mini                          VM, rental-bot container
-page reader (visible Chrome) <--- fewo_direkt.py  <--- stay_checker.py ---> storage.py
-                                  HomeToGoAdapter <---      |
+page reader (visible Chrome) <--- browser_sites.py (calendar) <--- stay_checker.py ---> storage.py
+                                  HomeToGoAdapter (per stay)  <---        |
                                                             v
 commands.py (add dialogue) --> period.py --> LLM       watch_messages.py --> chat
 ```
 
 | Part | New / changed | Job |
 |---|---|---|
-| `macmini/page-reader/` | new | Small web service: opens one page in Chrome, returns its text. No parsing, so wording fixes ship with a normal bot deploy |
+| `macmini/page-reader/` | new | Small web service: opens one page in Chrome, returns its text and, on request, the date picker's days (`calendar_months`, `calendar_from`). Wordings are read in the bot, so their fixes ship with a normal bot deploy |
 | `period.py` | new | Text to period, lengths or exact dates; list of stays. Rules first, then the LLM |
-| `fewo_direkt.py` | new | Adapter: builds the dated link, calls the page reader, turns text into a stay answer |
-| `stay_checker.py` | new | Background loop: picks the next stay, keeps pace and limits, stores the answer, records changes |
+| `browser_sites.py` | changed | `FewoDirekt`: dated link with calendar, text and calendar to stay answers; `next_rental` picks the next load (replaces the planned `fewo_direkt.py`) |
+| `stay_checker.py` | new | Records answers and changes for rough watches; picks the next HomeToGo stay |
 | `watch_messages.py` | new | Texts (de/en) and bundling for change, summary, unreadable, ended |
 | `scrapers.py` | changed | fewo-direkt leaves the HomeToGo host list; adapters get `check_stay` or `None` |
 | `commands.py` | changed | Dates question takes a period; new `lengths` step; `overview`, `check` |
@@ -77,27 +77,31 @@ For a rough watch `check_in` / `check_out` hold the first and last day of the
 period.
 
 ```sql
-CREATE TABLE stays (
-  listing_id INTEGER NOT NULL, check_in TEXT NOT NULL, nights INTEGER NOT NULL,
-  state TEXT,                 -- 'free' | 'not_free' | NULL = never answered
-  total_price REAL, currency TEXT NOT NULL DEFAULT 'EUR',
-  tried_at TEXT, answered_at TEXT,
-  PRIMARY KEY (listing_id, check_in, nights));
+CREATE TABLE calendars (               -- the last calendar per rental and guest count
+  url TEXT NOT NULL, guests INTEGER NOT NULL, day TEXT NOT NULL,
+  state TEXT NOT NULL,                 -- available | unavailable | am-unavailable | pm-unavailable
+  selectable INTEGER NOT NULL, price REAL, read_at TEXT NOT NULL,
+  PRIMARY KEY (url, guests, day));
 CREATE TABLE stay_changes (
   id INTEGER PRIMARY KEY, listing_id INTEGER NOT NULL,
   check_in TEXT NOT NULL, nights INTEGER NOT NULL,
-  new_state TEXT NOT NULL, total_price REAL, seen_at TEXT NOT NULL, sent_at TEXT);
-CREATE TABLE page_loads (
-  site TEXT NOT NULL, loaded_at TEXT NOT NULL, outcome TEXT NOT NULL);
-  -- 'answered' | 'unclear' | 'refused' | 'error'; rows older than 14 days are deleted
+  new_state TEXT NOT NULL, total_price REAL, price_estimated INTEGER NOT NULL DEFAULT 0,
+  seen_at TEXT NOT NULL, sent_at TEXT);
 ```
 
+- A stay's state is its existing `page_answers` row (link, check-in, nights,
+  guests), shared by every chat that watches it. New columns:
+  `price_estimated` (0/1) and `tries` (FR11's "tried 3 times").
+- No `stays` and no `page_loads` table (re-cut 2026-12-31): the stays of a watch
+  come from `period.stays_for`, and spec 015's `reads` counts loads.
 - `pending_listing_adds` gets `kind` and `lengths`.
-- An exact fewo-direkt watch has one row in `stays`; its answer also goes
-  through `apply_poll_result`, so history and change messages stay as in 007.
-- `delete_listing` also deletes `stays` and `stay_changes`.
+- An exact fewo-direkt watch's answer also goes through `apply_poll_result`
+  (already so through `browser_sites.apply_answer`), so history and change
+  messages stay as in 007.
+- `delete_listing` also deletes `stay_changes`; `page_answers` and `calendars`
+  of a rental go when no listing watches it any more.
 - On start, stored fewo-direkt rentals move from adapter `hometogo` to
-  `fewo_direkt` and get their `stays` row (FR12). Safe to run twice.
+  `fewo_direkt` and are due for a calendar load (FR12). Safe to run twice.
 
 ## Contracts
 
@@ -160,16 +164,29 @@ when an add starts, since a cold start takes about 24 s.
 confirm. ISO dates take today's path. A plain "Oktober", "10/2027", "Ende
 Oktober", "Sept–Okt" or "Q3" is read by rules; everything else goes to the LLM.
 The confirmation shows first and last day, lengths, guests, number of stays and
-about how many days a full check takes (stays on that site / the site's loads a
-day under spec 015's caps, about 17, rounded up).
+about how many days a full check takes (fewo-direkt: one day; per-stay sites:
+stays on that site / the site's loads a day under spec 015's caps, about 17,
+rounded up).
 "No" returns to the dates question.
 
 **Checking.** One loop per site, 07:00–23:00 `Europe/Berlin` (the container
 clock is UTC; add `tzdata`). When a load may happen is decided by spec 015's
 `page_tiers.next_slot` (one ordinary load per site an hour); the spec 007 watcher's
-`browser_sites` loop already works this way. Order: stays never answered and exact
-watches due today, then free stays, then the oldest. The daily count comes from
-`page_loads`, so a restart does not reset it.
+`browser_sites` loop already works this way, and spec 015's `reads` table keeps
+the count across restarts.
+
+- *fewo-direkt (calendar, re-cut 2026-12-31):* the unit is a rental (link and
+  guest count). It is due when its calendar is 20 hours old or a chat asked by
+  hand; order: asked by hand, never read, oldest calendar. The load's link is
+  dated for one stay: asked by hand, else just became free, else the cheapest
+  free, else the earliest. The calendar runs from the first to the last month any
+  watch on the rental wants (`calendar_from`, `calendar_months` ≤ 24). Every
+  stay of every watch on it, rough or exact, gets its answer from that load:
+  the dated stay from the page text (exact total; a not-free wording beats the
+  calendar), the rest from the calendar (`FewoDirekt.read_calendar`: price
+  estimated, "about" in messages). No calendar → only the dated stay is
+  answered. A full check takes one load.
+- *HomeToGo family (per stay):* order as before: never answered, free, oldest.
 
 **Recording.** `free` ↔ `not_free` writes a `stay_changes` row, but only once
 `baseline_at` is set. `unknown` only sets `tried_at`. The baseline is reached
@@ -193,7 +210,7 @@ clock and seeded randomness. No test touches a live site.
 | FR2, FR7 (stays) | `test_period.py`: table of texts and dates, year change, 24 and 54 stays |
 | FR4, FR6 | `test_period.py` with fake LLM: good, invalid, silent. `evals/period_cases.jsonl`: about 30 real phrasings against the live model, by hand |
 | FR7–FR11, FR13 | `test_stay_checker.py`: sequences of answers and the messages they cause |
-| FR12 | `test_fewo_direkt.py`: page texts saved in step 0. Live check of the October stay before release |
+| FR7, FR12 | `test_browser_sites.py`: page texts saved in step 0 and calendar views from the 2026-12-31 probe. Live check of the October stay before release |
 | FR14, FR15, FR17 | `test_stay_checker.py`: stepped clock over several days |
 | FR16 | `test_rough_overview.py`, plus `remove` leaves no stays |
 | Gentle, Quiet hours | `test_stay_checker.py`: simulated day with 150 due stays; change at 22:30 |
