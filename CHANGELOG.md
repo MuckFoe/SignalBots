@@ -1,5 +1,63 @@
 # Changelog
 
+## 2026-12-31 – Stats always come with their charts
+
+### For the groups
+
+```chores-de
+📊 Statistik jetzt immer mit Diagramm
+
+„meine statistik“ und „gruppen statistik“ schicken die Diagramme jetzt gleich mit. „gruppen statistik aufgabe Bad“ zeigt, wer diese Aufgabe gemacht hat.
+
+Die eigenen Diagramm-Befehle braucht ihr nicht mehr. Wer sie noch tippt, bekommt einfach die Statistik.
+```
+
+```chores-en
+📊 Stats now always come with charts
+
+"my stats" and "group stats" now send their charts right away. "group stats chore bathroom" shows who did that chore.
+
+You no longer need the separate chart commands. If you still type one, you simply get the stats.
+```
+
+```rentals-de
+📊 Statistik jetzt immer mit Diagramm
+
+„statistik“ schickt jetzt gleich die Preisdiagramme mit, gesamt und pro Nacht. „verlauf <Name>“ zeigt den Preisverlauf der Unterkunft als Diagramm, sobald es zwei Preise gibt.
+
+Die eigenen Diagramm-Befehle braucht ihr nicht mehr. Wer sie noch tippt, bekommt einfach die Statistik.
+```
+
+```rentals-en
+📊 Stats now always come with charts
+
+"stats" now sends the price charts right away, total and per night. "history <name>" shows the rental's prices as a chart once there are two.
+
+You no longer need the separate chart commands. If you still type one, you simply get the stats.
+```
+
+```expenses-de
+📊 Statistik jetzt immer mit Diagramm
+
+„statistik“ schickt jetzt gleich die Diagramme mit: eure Zahlungen, Salden, wer wie viel bezahlt hat und die größten Ausgaben.
+
+Die eigenen Diagramm-Befehle braucht ihr nicht mehr. Wer sie noch tippt, bekommt einfach die Statistik.
+```
+
+```expenses-en
+📊 Stats now always come with charts
+
+"stats" now sends the charts right away: payments, balances, who paid how much and the biggest expenses.
+
+You no longer need the separate chart commands. If you still type one, you simply get the stats.
+```
+
+### Under the hood
+
+- Specs 005 FR8 and 007 FR11: every stats reply carries its charts; the separate chart commands are
+  gone from help and the tutorial but still answer with the stats (or history). Expense stats send
+  up to four charts. With too little data the text comes alone.
+
 ## 2026-12-31 – Rental bot: wishes in your own words
 
 ### For the groups
