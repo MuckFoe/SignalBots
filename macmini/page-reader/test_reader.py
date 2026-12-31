@@ -95,6 +95,11 @@ class ReadPageTest(unittest.TestCase):
         self.assertEqual(page.opened, [URL])
         self.assertLess(page.waited, 10)
 
+    def test_fast_page_still_declines_cookies(self):
+        page = FakePage([FREE])
+        self.assertEqual(self.read(page)["outcome"], "ok")
+        self.assertEqual(page.declined, 1)
+
     def test_unknown_wording_still_returns_the_text(self):
         page = FakePage(["Etwas ganz anderes"])
         answer = self.read(page)
@@ -259,6 +264,13 @@ class ReadCalendarTest(unittest.TestCase):
         page = FakeCalendarPage(self.VIEWS)
         self.assertNotIn("calendar", reader.read_page(opener(page), URL, [FREE], 10))
         self.assertEqual(page.clicks, 0)
+
+    def test_cookies_are_declined_before_the_picker_opens(self):
+        page = FakeCalendarPage(self.VIEWS)
+        declined_at_open = []
+        page.open_picker = lambda: declined_at_open.append(page.declined) or True
+        self.read(page, 2)
+        self.assertGreaterEqual(declined_at_open[0], 1)
 
     def test_picker_that_does_not_open_gives_no_calendar(self):
         answer = self.read(FakeCalendarPage(self.VIEWS, opens=False), 6)

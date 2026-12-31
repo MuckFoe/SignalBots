@@ -191,6 +191,16 @@ Gentle, out of scope):
    later still name `stay_checker.py`; they keep it for recording and messages.
 3. Still open: does the calendar depend on the guest count; paging back.
 
+**First live calendar load (2026-12-31 11:20, Almhütte p11203372, 3–10 Jul 2027,
+10 guests, `calendar_months` 6):** `ok`, no refusal, 9.4 s, "Deine Daten sind
+verfügbar", 5.821 € ("Frühbucherangebot: 1.619 € Rabatt"). **No calendar:** "Date
+picker did not open: TimeoutError". The cookie banner ("Alle ablehnen /
+Akzeptieren") was still open over the date field: the reader declined only after
+2 s of waiting, and this page answered sooner. So fast loads never declined
+cookies (against the Privacy rule). Fixed: a fast page declines before it
+returns, and the calendar step declines before opening the picker. Deployed
+11:4x; next ordinary load allowed from 12:20.
+
 ## What is left (2026-12-31)
 
 tasks.md was written before spec 015 and the spec 007 watcher read fewo-direkt.

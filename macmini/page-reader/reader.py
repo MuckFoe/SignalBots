@@ -302,6 +302,8 @@ def _load(page, url: str, wait_for: list[str], timeout: float) -> tuple[str, str
         if len(text) < BOT_CHECK_MAX_CHARS and BOT_CHECK.search(f"{page.title()}\n{text}"):
             return "refused", text
         if any(phrase in text for phrase in wait_for):
+            if not declined:  # a fast page still gets its optional cookies declined (spec 011 Privacy)
+                page.decline_cookies()
             page.wait(SETTLE_SECONDS)
             return ("refused" if page.refused else "ok"), page.text()
         if waited >= timeout:
@@ -316,6 +318,8 @@ def _load(page, url: str, wait_for: list[str], timeout: float) -> tuple[str, str
 def read_calendar(page, months: int) -> list[dict] | None:
     """Opens the date picker and pages forward until `months` months are seen or there is no next
     month. None if the picker can't be opened or shows no days. Nothing else is clicked."""
+    page.decline_cookies()  # the banner covers the date field (live load 2026-12-31 11:20)
+    page.wait(SETTLE_SECONDS)
     if not page.open_picker():
         return None
     views = [calendar_days(page.picker_html())]
