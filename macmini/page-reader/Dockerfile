@@ -7,7 +7,7 @@ ENV DEBIAN_FRONTEND=noninteractive TZ=Europe/Berlin LANG=de_DE.UTF-8 LC_ALL=de_D
 
 # Chrome from Google's signed apt repository, so apt checks its signature.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl gnupg locales tzdata xvfb xauth \
+ && apt-get install -y --no-install-recommends ca-certificates curl gnupg locales tzdata xvfb xauth libatomic1 \
       fonts-liberation fonts-dejavu-core fonts-noto-color-emoji \
  && sed -i 's/^# *de_DE.UTF-8/de_DE.UTF-8/' /etc/locale.gen && locale-gen \
  && install -d -m 0755 /etc/apt/keyrings \

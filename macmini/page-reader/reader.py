@@ -113,6 +113,10 @@ PICKER = '[role="dialog"]'
 PICKER_NEXT = 'button[data-stid="uitk-calendar-navigation-controls-next-button"]'
 PICKER_PREVIOUS = 'button[data-stid="uitk-calendar-navigation-controls-previous-button"]'
 CALENDAR_MAX_MONTHS = 24
+PICKER_WAIT_SECONDS = 20
+PICKER_TRIES = 4
+DEBUG_DIR = Path.home() / "page-reader" / "debug"
+DEBUG_KEEP = 10
 CALENDAR_STEP_SECONDS = 1.5  # a pause like a person's between month clicks
 
 MONTHS_DE = {name: number for number, name in enumerate(
@@ -230,14 +234,44 @@ class ChromePage:
         self._page.wait_for_timeout(seconds * 1000)
 
     def open_picker(self) -> bool:
+        """Clicks the date field. A slow machine (the bots VM: 2 CPUs, a virtual screen) draws the
+        page later than the Mac mini did, so the field gets PICKER_WAIT_SECONDS to appear."""
         field = self._page.locator(PICKER_OPEN).first
         try:
-            field.click(timeout=5000)
-            self._page.locator(PICKER).first.wait_for(state="visible", timeout=5000)
+            field.wait_for(state="visible", timeout=PICKER_WAIT_SECONDS * 1000)
+            field.scroll_into_view_if_needed(timeout=5000)
+            # On the VM the cookie banner comes late and covers the field (live load 2026-12-31 17:24):
+            # decline it before each try, then click again.
+            for attempt in range(PICKER_TRIES):
+                decline_cookies(self._page)
+                try:
+                    field.click(timeout=5000)
+                    break
+                except Exception:
+                    if attempt == PICKER_TRIES - 1:
+                        raise
+                    self._page.wait_for_timeout(2000)
+            self._page.locator(PICKER).first.wait_for(state="visible", timeout=10000)
             return True
         except Exception as exc:
-            logger.warning("Date picker did not open: %s", exc.__class__.__name__)
+            logger.warning("Date picker did not open: %s %s", exc.__class__.__name__, str(exc).splitlines()[0][:200])
+            self._keep_for_debugging("picker")
             return False
+
+    def _keep_for_debugging(self, what: str) -> None:
+        """A screenshot and the page's HTML, so a page that changed can be looked at without a new load."""
+        try:
+            folder = DEBUG_DIR / datetime.now(BERLIN).strftime("%Y-%m-%d-%H%M%S")
+            folder.mkdir(parents=True, exist_ok=True)
+            self._page.screenshot(path=str(folder / f"{what}.png"))
+            (folder / f"{what}.html").write_text(self._page.content())
+            for old in sorted(DEBUG_DIR.iterdir())[:-DEBUG_KEEP]:
+                for file in old.iterdir():
+                    file.unlink()
+                old.rmdir()
+            logger.info("Kept %s for debugging in %s", what, folder)
+        except Exception as exc:
+            logger.info("Could not keep %s for debugging: %s", what, exc.__class__.__name__)
 
     def picker_html(self) -> str:
         return self._page.locator(PICKER).first.inner_html(timeout=5000)

@@ -5,6 +5,7 @@ services:
     build: .
     container_name: page-reader
     restart: unless-stopped
+    dns: [192.168.178.35]  # the VM came up once with no DNS for its containers (2026-12-31)
     init: true             # xvfb-run as PID 1 waits forever for the screen's ready signal
     shm_size: 1gb          # Chrome needs more than Docker's 64 MB
     mem_limit: 1500m       # a load must not starve the bots
