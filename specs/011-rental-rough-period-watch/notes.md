@@ -10,6 +10,71 @@
 - The festival bot (spec 010) is on the branch `feature/festival-bot`, pushed,
   not deployed.
 
+## Speed test with Patchright (2026-12-31, night)
+
+`~/page-reader/next/speedtest.py` on the mini, outside the reader and its caps,
+loads not in `loads.json`. Plan: Patchright loads at gaps of 30, 20, 15, 10 and 5
+minutes, stopping at the first refusal. Result in `~/page-reader-speed/2026-12-31-005053/`:
+
+- 00:50 ok, "Deine Daten sind verfügbar", 8.2 s.
+- 01:21 (30 min later) **refused**, 8 refused data requests. Stopped.
+- With the bot's 21:59 load and the 22:35 tier-3 test, that is 4 loads in about
+  3.5 h. fewo-direkt probably counts loads over several hours. **Patchright is
+  not faster.** One load an hour stays the pace.
+- Risk: if the block still holds at 07:00, the bot's ordinary read is refused and
+  the site goes to tier 3 for 7 days (spec 015 FR4). `reading_admin.py resume
+  fewo-direkt.de` clears that.
+
+## The calendar idea (user, 2026-12-31) — may replace one load per stay
+
+**The 2026-12-28 finding "the calendar does not mark booked days" was wrong.** It
+only looked at the loaded page. Clicking a date opens a picker that shows two
+months with every day's state (screenshots in this folder):
+
+- `calendar-sept-oct-2027.png`, `calendar-oct-nov-2027.png` (Villa Baronessa,
+  p5063037, 10 guests):
+  - beige days = **booked** (e.g. 6–10 and 13–18 Sept, 16–30 Nov 2027)
+  - diagonal half days = check-out / check-in day of a booking (4, 11, 16, 19
+    Sept; 15 Nov)
+  - a day with a price = arrival possible; the price is "Durchschnittliche Preise
+    pro Nacht basierend auf der Mindestaufenthaltsdauer" (average a night at
+    the minimum stay): 506 / 529 / 552 €
+  - grey day without a price = **no arrival possible** (e.g. 12–15 Sept before
+    the booking on the 16th, 11–14 Nov: the minimum stay doesn't fit)
+  - arrows page through the months.
+- `price-box-after-senden.png`: picking 17–31 Oct in the picker and pressing
+  **"Senden" loads no new page** (user checked). The price box updates:
+  "Deine Daten sind verfügbar", "Kombinierte Angebote – 1.028 € Rabatt", ~~7.946 €~~
+  **6.919 €** for 14 nights, 494 € a night, incl. taxes and fees. The calendar's
+  nightly prices summed would miss that discount, so the exact total should come
+  from "Senden", not from the calendar.
+
+**What this would change:** one page load per house a day reads every day of
+the coming months (booked / no arrival / free + nightly price). Exact totals come
+from picking dates + "Senden" inside the same load. A rough watch no longer
+needs one load per stay, so the "weeks for a full check" problem goes away.
+Tasks 6, 9 and 10 get simpler. The tables in task 5 may change (a per-day calendar
+instead of, or next to, `stays`). **Task 5 is on hold until this is settled.**
+
+**Open, to be found out by a live investigation load:**
+1. Is the day state in the picker's DOM (aria-label, class, data attribute),
+   or only in the colours? Text alone cannot tell booked from no-arrival.
+2. How many months can be paged, and does each arrow click send a data
+   request (fewo-direkt counts refused data requests)?
+3. Does "Senden" send a data request, and how many date picks per load are safe?
+4. Does the calendar depend on the guest count (10)?
+5. The page reader has no click actions yet. It needs an "open calendar, page
+   months, return the days" mode, and optionally "pick dates + Senden, return
+   the price box". This would be a change to spec 015's reader (its FR on
+   "no interaction besides declining cookies", check) plus spec 011's plan.
+
+**Investigation load:** the user asked for it at once (2026-12-31 ~04:30), with ordinary
+Chrome, outside the reader, one page of p5063037: open the picker, page through
+the months, save each day button's text and attributes, pick 17–31 Oct + Senden,
+save the price box. Script `~/page-reader/next/calendar_probe.py`, results in
+`~/page-reader-probe/`. Result: see "Investigation load result" below (filled in
+when it ran).
+
 ## What is left (2026-12-31)
 
 tasks.md was written before spec 015 and the spec 007 watcher read fewo-direkt.
@@ -39,7 +104,7 @@ Since then some tasks are partly done, and the trial changed the pace.
 | Task | State |
 |---|---|
 | 4 period rules, stays | open, no overlap — **started 2026-12-31** |
-| 5 tables, storage | open. Spec 015's `reads` table replaces the planned `page_loads`; `page_answers` holds answers per stay and may become or feed `stays` |
+| 5 tables, storage | **on hold** (calendar idea). Open. Spec 015's `reads` table replaces the planned `page_loads`; `page_answers` holds answers per stay and may become or feed `stays` |
 | 6 fewo-direkt adapter | mostly done: `browser_sites.FewoDirekt` (dated link, free/not free, price, facts) with `testdata/fewo_direkt/`. Open: booked and minimum-stay texts, the "price in other offers" check |
 | 7 LLM any schema | open |
 | 8 free text by LLM | open, after 4 and 7 |
