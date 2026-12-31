@@ -50,9 +50,17 @@ class SignalClient:
         response = requests.get(f"{self.api_url}/v1/groups/{self.from_number}", timeout=SEND_TIMEOUT_SECONDS)
         response.raise_for_status()
         groups = response.json()
+        # Groups the bot has left stay in the list. The server's version (0.100) has no "member"
+        # flag, only the members' numbers; a left group has none or only the others.
         if not isinstance(groups, list) or not all(
-            isinstance(group, dict) and group.get("internal_id") and isinstance(group.get("member"), bool)
+            isinstance(group, dict)
+            and group.get("internal_id")
+            and (isinstance(group.get("member"), bool) or isinstance(group.get("members"), list))
             for group in groups
         ):
             raise requests.RequestException("Unexpected Signal group list")
-        return [{"id": group["internal_id"], "name": group.get("name") or ""} for group in groups if group["member"]]
+        return [
+            {"id": group["internal_id"], "name": group.get("name") or ""}
+            for group in groups
+            if group.get("member", self.from_number in (group.get("members") or []))
+        ]

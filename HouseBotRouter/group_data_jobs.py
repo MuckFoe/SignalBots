@@ -205,6 +205,7 @@ class GroupDataWorker:
             if not scopes:
                 continue
             try:
+                # Includes groups the bot may still be in: those stay silent too.
                 groups = {group["id"] for group in client.list_groups()}
             except Exception:
                 logger.exception("Could not read the group list; its silenced chats stay silent")
@@ -587,8 +588,14 @@ class GroupDataWorker:
         return self._whatsapp if is_whatsapp_target(target) else self._signal
 
     def _groups(self, group_id: str) -> dict[str, str]:
-        """Names by id of the groups the bot is in, on the messenger of this group."""
-        return {group["id"]: group["name"] for group in self._messenger(group_id).list_groups()}
+        """Names by id of the groups the bot is in, on the messenger of this group.
+
+        Raises when the messenger does not tell whether the bot is in this group.
+        """
+        groups = self._messenger(group_id).list_groups()
+        if any(group["id"] == group_id and group.get("unknown") for group in groups):
+            raise requests.RequestException("The messenger does not tell whether the bot is in this group")
+        return {group["id"]: group["name"] for group in groups if not group.get("unknown")}
 
     def _may_be_member(self, group_id: str, if_unknown: bool = True) -> bool:
         try:

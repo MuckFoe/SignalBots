@@ -45,8 +45,8 @@ def _ids(entry: object, *keys: str) -> set[str]:
     return {_chat_id(entry.get(key)) for key in keys} - {""}
 
 
-def _is_member(participants: object, own_ids: set[str]) -> bool:
-    """Raises when the participants do not tell, for example because they were not loaded."""
+def _is_member(participants: object, own_ids: set[str]) -> bool | None:
+    """None when the participants do not tell, for example because they were not loaded."""
     own_kinds = {own_id.partition("@")[2] for own_id in own_ids}
     comparable = isinstance(participants, list) and bool(participants)
     for participant in participants if comparable else []:
@@ -54,9 +54,7 @@ def _is_member(participants: object, own_ids: set[str]) -> bool:
         if ids & own_ids:
             return True
         comparable = comparable and any(i.partition("@")[2] in own_kinds for i in ids)
-    if not comparable:
-        raise requests.RequestException("Cannot tell whether the bot is in a WhatsApp group")
-    return False
+    return False if comparable else None
 
 
 class WhatsAppClient:
@@ -94,8 +92,10 @@ class WhatsAppClient:
     def list_groups(self) -> list[dict]:
         """The groups the bot is in now, as {"id", "name"}.
 
-        Raises requests.RequestException when the list, or whether the bot is
-        in one of its groups, cannot be read.
+        A group is also listed, with "unknown": True, when WhatsApp does not
+        tell whether the bot is in it: WEBJS keeps some group chats without
+        their participants. One such group must not block all the others.
+        Raises requests.RequestException when the list cannot be read.
         """
         own_ids = _ids(self._get(f"/api/sessions/{self.session}/me"), "id", "lid", "jid")
         if not own_ids:
@@ -114,9 +114,10 @@ class WhatsAppClient:
                 raise requests.RequestException("Unexpected WhatsApp group list")
             metadata = group.get("groupMetadata") or {}
             participants = metadata.get("participants") or group.get("participants") or group.get("Participants")
-            if _is_member(participants, own_ids):
+            member = _is_member(participants, own_ids)
+            if member is not False:
                 name = group.get("name") or group.get("subject") or group.get("Name") or metadata.get("subject")
-                result.append({"id": group_id, "name": name or ""})
+                result.append({"id": group_id, "name": name or "", **({} if member else {"unknown": True})})
         return result
 
     def phone_for_lid(self, lid: str) -> str | None:

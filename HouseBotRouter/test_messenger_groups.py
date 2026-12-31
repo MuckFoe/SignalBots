@@ -80,6 +80,17 @@ class SignalGroupTests(HttpTestCase):
             {"id": INTERNAL_ID, "name": "WG"},
         ])
 
+    def test_without_a_member_flag_the_numbers_decide(self) -> None:
+        """What signal-cli-rest-api 0.100 on the server answers."""
+        groups = [
+            {"name": "WG", "internal_id": INTERNAL_ID, "members": [BOT, "+4915550000001"]},
+            {"name": "Others stay", "internal_id": "bGVmdA==", "members": ["+4915550000001"]},
+            {"name": "Empty", "internal_id": "ZW1wdHk=", "members": []},
+        ]
+        with patch("signal_client.requests.get") as get:
+            get.return_value.json.return_value = groups
+            self.assertEqual(SignalClient("http://signal", BOT).list_groups(), [{"id": INTERNAL_ID, "name": "WG"}])
+
     def test_unreadable_list_raises(self) -> None:
         for body in ({"error": "x"}, None, ["x"], [{"name": "no id", "member": True}],
                      [{"name": "membership unknown", "internal_id": INTERNAL_ID}]):
@@ -156,7 +167,7 @@ class WhatsAppGroupTests(HttpTestCase):
         groups = [{"id": "1@g.us", "subject": "WG", "participants": [{"id": ME["id"]}]}]
         self.assertEqual(self.listed(groups, me), [{"id": "1@g.us", "name": "WG"}])
 
-    def test_membership_that_cannot_be_told_raises(self) -> None:
+    def test_membership_that_cannot_be_told_is_marked_and_blocks_no_other_group(self) -> None:
         no_lid = {"id": ME["id"], "pushName": "Bot"}
         for group, me in (
             ({"id": "1@g.us", "name": "WG", "groupMetadata": {}}, ME),
@@ -164,8 +175,10 @@ class WhatsAppGroupTests(HttpTestCase):
             ({"id": "1@g.us", "name": "WG", "participants": [{"id": "9000@lid"}]}, no_lid),
         ):
             with self.subTest(group=group):
-                with self.assertRaises(requests.RequestException):
-                    self.listed([group], me)
+                clear = {"id": "5@g.us", "name": "Clear", "participants": [{"id": ME["id"]}]}
+                self.assertEqual(self.listed([group, clear], me), [
+                    {"id": "1@g.us", "name": "WG", "unknown": True}, {"id": "5@g.us", "name": "Clear"},
+                ])
 
     def test_unreadable_answers_raise(self) -> None:
         for groups, me in (([], None), ([], {}), (None, ME), ("x", ME), ({"error": "x"}, ME), ([{"name": "x"}], ME)):

@@ -193,6 +193,15 @@ class OperatorTests(unittest.TestCase):
         self.assertEqual([chat["id"] for chat in self.cli("chats")["chats"]], [self.scope])
         self.assertEqual(self.refused("delete", "group:old", "--yes"), "no_data")
 
+    def test_group_that_does_not_tell_if_the_bot_is_in_it(self) -> None:
+        self.net.whatsapp_groups[WA_GROUP] = "Ferien"
+        listed = [{"id": WA_GROUP, "name": "Ferien", "unknown": True}]
+        with patch.object(app.whatsapp, "list_groups", return_value=listed):
+            answer = self.cli("chats")
+        chats = {chat["id"]: chat for chat in answer["chats"]}
+        self.assertEqual((chats[WA_SCOPE]["name"], chats[WA_SCOPE]["in_chat"]), ("Ferien", None))
+        self.assertEqual(answer["unreadable"], [])
+
     def test_unreadable_messenger_or_bot_is_marked(self) -> None:
         self.fill(WA_SCOPE)
         self.net.unreadable = {"whatsapp"}

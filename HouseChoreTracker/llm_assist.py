@@ -132,7 +132,8 @@ Intents and their slots:
 - show: read-only. what
 - delete_group: the message asks the bot itself to go for good and delete everything it has stored for this whole
   chat. Never for one chore or some chores (delete_chore), and never when the bot should stay and only start over
-  with an empty list (kind "unclear", suggestion "admin zurücksetzen" / "admin reset group"). No slots.
+  with an empty list (kind "unclear", suggestion "admin zurücksetzen" / "admin reset group"). Never when it
+  is addressed to a person by name or is about something else, such as photos or files (chatter). No slots.
 
 Slot formats (use exactly these, the bot parses them literally):
 - name / new_name: a short task title from the user's own words, capitalised. Keep their words and spelling;
@@ -195,6 +196,8 @@ Examples (existing chores: Bad putzen, Müll rausbringen, Küche):
 "haha endlich 😂 bad ist sauber, wer kocht heute?" -> {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Bad putzen"}}],"suggestions":[],"confidence":0.85}
 "wir brauchen dich nicht mehr, lösch alles" -> {"kind":"action","actions":[{"intent":"delete_group","slots":{}}],"suggestions":[],"confidence":0.9}
 "we don't need you any more, delete everything" -> {"kind":"action","actions":[{"intent":"delete_group","slots":{}}],"suggestions":[],"confidence":0.9}
+"können wir nochmal bei null anfangen? mach bitte alles leer" -> {"kind":"unclear","actions":[],"suggestions":["admin zurücksetzen"],"confidence":0.9}
+"Lisa, lösch bitte die ganzen dateien, die braucht keiner mehr" -> {"kind":"chatter","actions":[],"suggestions":[],"confidence":0.9}
 "die küche brauchen wir nicht mehr, lösch sie" -> {"kind":"action","actions":[{"intent":"delete_chore","slots":{"chore":"Küche"}}],"suggestions":[],"confidence":0.9}
 "wer kommt heute zum essen?" -> {"kind":"chatter","actions":[],"suggestions":[],"confidence":0.95}
 "Max, könntest du heute die Küche machen?" -> {"kind":"chatter","actions":[],"suggestions":[],"confidence":0.9}

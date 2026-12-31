@@ -266,6 +266,14 @@ class RestoreTests(unittest.TestCase):
         self.whatsapp.fail.add("list")
         self.refused("group_list")
 
+    def test_only_the_target_must_tell_whether_the_bot_is_in_it(self) -> None:
+        target = WA_SCOPE.removeprefix("group:")
+        self.whatsapp.unknown = {target}
+        self.refused("group_list")
+        self.whatsapp.groups["120363999@g.us"] = "Old group"
+        self.whatsapp.unknown = {"120363999@g.us"}
+        self.restore()
+
     def test_malformed_target(self) -> None:
         for target in ("", "Flat", "dm:", "dm:Anna", "dm:123@g.us", GROUP):
             with self.subTest(target):

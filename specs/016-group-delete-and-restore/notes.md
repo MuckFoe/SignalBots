@@ -24,17 +24,25 @@
 - **Everyday reminders** changed with task 15 (spec 004 FR2): a chore's own reminder time counts for
   every reminder. Compared with the committed code over six simulated weeks.
 
+- **Unknown membership:** a WhatsApp group whose participants do not tell is listed as `unknown`.
+  Only an action on that group is refused; before, it blocked every WhatsApp group.
+
+## Live check on 2026-12-31 (read-only so far)
+
+- Signal server 0.100 has no `member` flag. Membership now comes from `members`; a left group stays
+  listed with no members or only the others.
+- WhatsApp: WAHA 2026.9.2, WEBJS. `me` gives `id` and `lid`, participants are `@c.us`, the list is fast.
+  One old group is listed with no participants although its `size` is 2.
+- After the server restart the WhatsApp session hung in `STARTING` for 40 minutes; restarting only the
+  `whatsapp-api` container fixed it, without a new login. The deploy should check for `WORKING`.
+- No `chore_logs` rows without a chat. `RENTAL_OPERATOR_NUMBER` is not set.
+- Free text: rental phrases right. Chore eval: 122 of 124; "setz die gruppe zurück, wir wollen neu
+  anfangen" is still taken for a deletion (which asks first), one other miss did not repeat in three runs.
+
 ## To check live (tasks 1 and 25)
 
-1. WhatsApp: which engine and version runs; `/api/sessions/default/me` gives `id` (and `lid`) that
-   match participant ids; the full list loads in acceptable time.
-2. WhatsApp: is a left group still listed, and are its participants non-empty and without the bot?
-   Empty participants make the whole list unreadable, and then no WhatsApp group can be deleted.
-3. Signal: quit gives 204, a left group shows `member: false`, `internal_id` equals the stored id.
-4. Both: what happens when the bot is the only admin or no longer a member.
-5. `/operator/*` through the published port 5100 answers 403 (Docker gateway address).
-6. `SELECT COUNT(*) FROM chore_logs WHERE scope_id = ''` in the live chore database: such old rows
-   belong to no chat, so a deletion would miss them.
-7. `RENTAL_OPERATOR_NUMBER` is set on the server; otherwise operator messages only go to the log.
-8. Free text with the real model: chore intent eval, and four phrases for the rental bot. Not run yet:
-   the Mac mini was not reachable on 2026-12-31.
+1. WhatsApp and Signal: leaving works, and what the group list shows for the group afterwards.
+2. Signal: quit gives 204.
+3. Both: what happens when the bot is the only admin or no longer a member.
+4. `/operator/*` through the published port 5100 answers 403 (Docker gateway address).
+5. `RENTAL_OPERATOR_NUMBER` is set on the server; otherwise operator messages only go to the log.

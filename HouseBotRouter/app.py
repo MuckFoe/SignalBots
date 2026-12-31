@@ -730,25 +730,27 @@ def _operator_chat() -> str:
     return scope_id
 
 
-def _group_names(platform: str) -> Optional[dict[str, str]]:
-    """Names by chat of the groups the bot is in; None if the messenger does not say."""
+def _groups_by_chat(platform: str) -> Optional[dict[str, dict]]:
+    """The messenger's groups by chat (see list_groups); None if it does not say."""
     client = whatsapp if platform == "whatsapp" else signal
     try:
-        return {f"group:{group['id']}": group["name"] for group in client.list_groups()}
+        return {f"group:{group['id']}": group for group in client.list_groups()}
     except Exception:
         app.logger.exception("Could not read the %s groups", platform)
         return None
 
 
-def _chat_view(scope_id: str, groups: Optional[dict[str, str]]) -> dict:
+def _chat_view(scope_id: str, groups: Optional[dict[str, dict]]) -> dict:
     """name and in_chat are None when they are not known."""
     view = {"id": scope_id, "platform": migrations.platform_of(scope_id)}
     if scope_id.startswith("dm:"):
         return {**view, "name": scope_id.removeprefix("dm:"), "in_chat": True}
+    group = (groups or {}).get(scope_id, {})
+    unknown = groups is None or group.get("unknown", False)
     return {
         **view,
-        "name": (groups or {}).get(scope_id) or None,
-        "in_chat": None if groups is None else scope_id in groups,
+        "name": group.get("name") or None,
+        "in_chat": None if unknown else bool(group),
     }
 
 
@@ -775,7 +777,7 @@ def _amounts(scope_id: str) -> dict:
             language = stored["language"]
     if not bots and not chat_rows.in_use(scope_id):
         raise OperatorRefused("no_data", "nothing is stored for this chat")
-    groups = _group_names(migrations.platform_of(scope_id)) if scope_id.startswith("group:") else None
+    groups = _groups_by_chat(migrations.platform_of(scope_id)) if scope_id.startswith("group:") else None
     return {
         "chat": _chat_view(scope_id, groups),
         "active_job": active,
@@ -787,7 +789,7 @@ def _amounts(scope_id: str) -> dict:
 
 @operator.post("/chats")
 def operator_chats() -> dict:
-    groups = {platform: _group_names(platform) for platform in migrations.PLATFORM_NAMES}
+    groups = {platform: _groups_by_chat(platform) for platform in migrations.PLATFORM_NAMES}
     unreadable = {platform for platform, names in groups.items() if names is None}
     member_of = {scope_id for names in groups.values() for scope_id in names or ()}
     chats = []

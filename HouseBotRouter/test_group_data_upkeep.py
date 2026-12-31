@@ -178,6 +178,12 @@ class UpkeepTests(unittest.TestCase):
         self.upkeep_after(timedelta(seconds=1))
         self.assertFalse(self.store.is_silenced(SCOPE))
 
+    def test_leave_failed_stays_while_membership_is_unknown(self) -> None:
+        self.store.silence(SCOPE, "leave_failed")
+        self.signal.unknown = {SCOPE.removeprefix("group:")}
+        self.worker._end_silence_where_gone()
+        self.assertEqual(self.store.silenced("leave_failed"), [SCOPE])
+
     def test_leave_failed_lasts_as_long_as_the_bot_is_a_member(self) -> None:
         self.store.silence(SCOPE, "leave_failed")
         self.worker.run_upkeep()

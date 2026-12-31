@@ -85,6 +85,7 @@ class FakeMessenger:
         self.groups = groups
         self.sent: list[tuple[str, str]] = []
         self.fail: set[str] = set()
+        self.unknown: set[str] = set()  # groups that do not tell whether the bot is in them
 
     def _do(self, action: str, target: str = "") -> None:
         self.calls.append((action, target))
@@ -106,7 +107,10 @@ class FakeMessenger:
 
     def list_groups(self) -> list[dict]:
         self._do("list")
-        return [{"id": group_id, "name": name} for group_id, name in self.groups.items()]
+        return [
+            {"id": group_id, "name": name, **({"unknown": True} if group_id in self.unknown else {})}
+            for group_id, name in self.groups.items()
+        ]
 
 
 class RecordingFiles(BackupFiles):
