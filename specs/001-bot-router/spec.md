@@ -87,6 +87,16 @@ message there and sends the bot's reply back on the right platform.
   are ignored and queued replies to it are dropped. A request that was still
   running when its chat was deleted sends nothing and leaves no rows. A group
   that is being deleted cannot be moved (spec 002).
+- **FR16** — *(built 2026-12-31)* WHEN a set-up group gets a new name THE
+  SYSTEM replies once in the group, in its bot's language: "✏️ Neuer
+  Gruppenname: „…“. Ich bin weiter für euch da." / "✏️ New group name: “…”.
+  I'm still here for you." The router keeps each group's last known name
+  (`group_names`), from Signal's group updates and messages (`groupName`),
+  WAHA's `group.v2.update` (`WHATSAPP_HOOK_EVENTS=message,group.v2.update`) and
+  both group lists a minute after the router starts. It stays silent when the
+  name is unchanged (new members, a new description), when no name was known
+  yet, when the rename came from the bot's own number, and in groups without a
+  bot, moved or deleted (FR11, FR15). Deleting a chat forgets its name.
 
 ## Acceptance criteria
 
@@ -124,6 +134,11 @@ message there and sends the bot's reply back on the right platform.
   ordinary message.
 - **FR15** — "list" in a group the bot could not leave gets no reply. "hello" in
   a deleted direct chat gets the job picker.
+- **FR16** — A chore group known as "WG Küche" renamed to "WG Bad" on Signal
+  gets "✏️ Neuer Gruppenname: „WG Bad“…" once; an English group the English
+  text. A WhatsApp `group.v2.update` with a new subject does the same through
+  WAHA. The same name again, a group seen for the first time, and a group
+  without a bot get no message.
 
 ## Deprecated
 

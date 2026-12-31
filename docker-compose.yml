@@ -28,7 +28,7 @@ services:
       - WAHA_DASHBOARD_PASSWORD=${WHATSAPP_API_KEY}
       - WHATSAPP_START_SESSION=default
       - WHATSAPP_HOOK_URL=http://bot-router:5100/webhook/whatsapp
-      - WHATSAPP_HOOK_EVENTS=message
+      - WHATSAPP_HOOK_EVENTS=message,group.v2.update  # spec 001 FR16: renamed groups
     volumes:
       - whatsapp-sessions:/app/.sessions
     ports:

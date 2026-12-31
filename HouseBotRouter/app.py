@@ -14,6 +14,7 @@ from backup_files import BackupError, BackupFiles
 import group_data
 from group_data import GroupDataStore
 from group_data_jobs import GroupDataWorker, RestoreRefused
+from group_names import GroupNames, rename_text
 from group_router import (
     PICKABLE_JOBS,
     GroupRouter,
@@ -65,6 +66,7 @@ seen_messages: dict[str, float] = {}
 seen_messages_lock = threading.Lock()
 backup_files = BackupFiles(BACKUP_DIRECTORY)
 group_data_store = GroupDataStore(DATABASE_PATH)
+group_names = GroupNames(DATABASE_PATH)
 
 # A request that was running when its chat was deleted (spec 016) must not answer or leave rows
 # there afterwards. Kept in memory only: a restart ends those requests too.
@@ -81,6 +83,7 @@ class ChatRows(RouterData):
     def delete(self, scope_id: str, digest: str | None = None) -> None:
         with chat_lock:
             super().delete(scope_id, digest)
+            group_names.forget(scope_id)
             deletions[scope_id] = deletions.get(scope_id, 0) + 1
             deleted_chats.add(scope_id)
 
@@ -208,10 +211,13 @@ def _extract_message_payload(body: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     attachments = data_message.get("attachments") or []
     if not source:
         return None
-    if not message and not attachments:
-        return None
     group_info = data_message.get("groupInfo", {}) or {}
     group_id = group_info.get("groupId")
+    if not message and not attachments:
+        # A group update (a new name, members, a picture) has no text; spec 001 FR16 answers a rename.
+        if group_id and group_info.get("type") == "UPDATE" and group_info.get("groupName"):
+            return {"rename": True, "source": source, "group_id": group_id, "name": group_info["groupName"]}
+        return None
     timestamp = envelope.get("timestamp") or data_message.get("timestamp") or ""
     return {
         "source": source,
@@ -220,10 +226,19 @@ def _extract_message_payload(body: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "group_id": group_id,
         "timestamp": str(timestamp),
         "attachments": attachments,
+        "group_name": group_info.get("groupName") or "",
     }
 
 
 def _extract_whatsapp_payload(body: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    if body.get("event") == "group.v2.update":  # spec 001 FR16; also new descriptions, settings
+        group = (body.get("payload") or {}).get("group") or {}
+        group_id, subject = group.get("id") or "", group.get("subject") or ""
+        if isinstance(group_id, dict):
+            group_id = group_id.get("_serialized") or ""
+        if group_id.endswith("@g.us") and subject:
+            return {"rename": True, "source": "", "group_id": group_id, "name": subject}
+        return None
     if body.get("event") != "message":
         return None
     data = body.get("payload", {}) or {}
@@ -534,6 +549,46 @@ def _claim_hint(scope_id: str, sender: str) -> Optional[str]:
     return migrations.claim_prompt(claims[0]["language"], [claim["display_name"] for claim in claims])
 
 
+def _handle_rename(group_id: str, name: str) -> tuple[dict, int]:
+    """Spec 001 FR16: a set-up group that gets a new name hears that the bot noticed, in its language.
+    Silent when the name is the one known, or no name was known yet (other updates look the same)."""
+    scope_id = f"group:{group_id}"
+    old = group_names.remember(scope_id, name)
+    if old is None or old == name:
+        return {"status": "noted"}, 200
+    job = router.resolve_job(scope_id)
+    with chat_lock:
+        closed = _is_closed(scope_id)
+    if job is None or closed or migration_store.is_moved(scope_id):
+        return {"status": "noted"}, 200
+    try:
+        language = _call_bot(job, "/internal/scope", {"scope_id": scope_id, "sender": ""}).get("language")
+    except requests.RequestException:
+        app.logger.warning("No language for %s; the rename reply is in German", scope_id)
+        language = None
+    _queue_signal_replies(group_id, "", rename_text(language, name))
+    return {"status": "processed"}, 200
+
+
+def learn_group_names() -> None:
+    """Every group's current name from Signal and WhatsApp, so the first rename after a start is
+    answered too. A messenger that cannot be read is left for its own updates to fill in."""
+    for messenger in (signal, whatsapp):
+        try:
+            groups = messenger.list_groups()
+        except requests.RequestException:
+            app.logger.warning("Group names of %s could not be read", type(messenger).__name__)
+            continue
+        for group in groups:
+            if group.get("id") and group.get("name"):
+                group_names.remember(f"group:{group['id']}", group["name"])
+
+
+def _learn_group_names_soon() -> None:
+    time.sleep(60)  # the messengers start with the stack; WhatsApp needs about a minute
+    learn_group_names()
+
+
 @app.get("/health")
 def health() -> tuple[dict, int]:
     return {"status": "ok", "service": "router"}, 200
@@ -555,6 +610,11 @@ def _process_incoming(payload: Optional[Dict[str, Any]]) -> tuple[dict, int]:
     if payload is None:
         return {"status": "ignored"}, 200
 
+    if payload.get("rename"):
+        if payload["source"] == SIGNAL_BOT_NUMBER:
+            return {"status": "ignored_self"}, 200
+        return _handle_rename(payload["group_id"], payload["name"])
+
     sender = payload["source"]
     incoming_text = payload.get("message", "")
     incoming_attachments = payload.get("attachments") or []
@@ -567,6 +627,8 @@ def _process_incoming(payload: Optional[Dict[str, Any]]) -> tuple[dict, int]:
         return {"status": "ignored_duplicate"}, 200
 
     scope_id = f"group:{incoming_group_id}" if incoming_group_id else f"dm:{sender}"
+    if incoming_group_id and payload.get("group_name"):
+        group_names.remember(scope_id, payload["group_name"])  # Signal tells the name with every message
 
     with chat_lock:
         if _is_closed(scope_id):
@@ -913,4 +975,5 @@ if __name__ == "__main__":
     send_thread = threading.Thread(target=_run_signal_send_loop, daemon=True)
     send_thread.start()
     group_data_worker.start()
+    threading.Thread(target=_learn_group_names_soon, daemon=True).start()
     app.run(host=host, port=port)
