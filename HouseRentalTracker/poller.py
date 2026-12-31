@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -8,6 +9,7 @@ import browser_sites
 import listing_facts
 import page_facts
 import page_store
+import scope_guard
 import trip_planner
 import trip_store
 from drive_time import driving_time_minutes
@@ -33,6 +35,7 @@ class PollOutcome(tuple):
         self.drive = drive
         self.unreadable = 0  # set to the count when this poll made it UNREADABLE_NOTICE_AFTER in a row
         self.first_read = False  # the first read of a trip's own dates: "changed" means "here it is"
+        self.before_restore = False  # compared with a value from before a restore: no alert (spec 016 FR21)
         return self
 
     row = property(lambda self: self[0])
@@ -44,6 +47,12 @@ class PollOutcome(tuple):
 UNREADABLE_NOTICE_AFTER = 3
 
 
+def _deletion_check(scope_id: str) -> Callable[[], bool]:
+    """Tells later whether the chat was deleted since now, even if it is in use again (spec 016 FR7)."""
+    before = scope_guard.deletions(scope_id)
+    return lambda: scope_guard.deletions(scope_id) != before
+
+
 class Poller:
     def __init__(self, storage: Storage, registry: ScraperRegistry, today=date.today) -> None:
         self.storage = storage
@@ -53,11 +62,13 @@ class Poller:
             trip_store.ensure_schema(conn)
             page_store.ensure_schema(conn)
 
-    def record_page_facts(self, scope_id: str, listing_id_or_label, result: ScrapeResult) -> None:
+    def record_page_facts(self, scope_id: str, listing_id_or_label, result: ScrapeResult,
+                          deleted: Callable[[], bool] = lambda: False) -> None:
         """Write what the fetched page says into the listing file (spec 012 FR1, FR2).
 
         Also keeps the read page text, even when no facts were read (spec 014 FR21).
         A failed read or one with no facts leaves the file as it is; never raises.
+        Writes nothing once `deleted()` says that the chat was deleted since the read began.
         """
         if result.error or result.fallback_failed or result.read_failed:
             return
@@ -74,7 +85,7 @@ class Poller:
                 if row is None:
                     return
                 listing_id = row["id"]
-            if result.page_text:
+            if result.page_text and not deleted():
                 with self.storage._connect() as conn:
                     page_store.keep(conn, scope_id, listing_id, result.page_text,
                                     datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"))
@@ -82,7 +93,7 @@ class Poller:
             logger.exception("Could not keep page text for listing %s", listing_id_or_label)
         try:
             facts = page_facts.extract_page_facts(result.page_html or "", result.page_text or "", result)
-            if not facts or isinstance(listing_id, str):
+            if not facts or isinstance(listing_id, str) or deleted():
                 return
             with self.storage._connect() as conn:
                 listing_facts.replace_page_facts(conn, scope_id, listing_id, facts, self.today())
@@ -96,17 +107,33 @@ class Poller:
         The own target runs poll_listing_row's unchanged path. A trip target scrapes with the
         trip's dates, guests and start point and keeps its state in trip_check_state.
         Page facts are written once per poll, from the first readable result.
+        A chat deleted before or during the check gets no outcome and no new row (spec 016 FR7, FR11).
         """
         scope_id = row["scope_id"]
+        deleted = _deletion_check(scope_id)
         with self.storage._connect() as conn:
+            stored = conn.execute("SELECT * FROM listings WHERE id = ? AND scope_id = ?", (row["id"], scope_id)).fetchone()
+            if stored is None:
+                return []
             trips_on = trip_store.has_trips(conn, scope_id)
         targets = trip_planner.check_targets(self.storage, scope_id, row, self.today()) if trips_on else []
         if not targets or all(t.trip_id is None for t in targets):
-            changed, result = self.poll_listing_row(row)
+            changed, result = self.poll_listing_row(row, deleted)
             outcomes = [PollOutcome(row, changed, result, None, targets[0] if targets else None,
                                     (row["drive_minutes"], row["drive_km"]))]
-            return self._count_reads(row, outcomes)
-        return self._count_reads(row, self._poll_trip_targets(row, targets))
+            outcomes[0].before_restore = self._before_restore(scope_id, dict(stored), result)
+        else:
+            outcomes = self._poll_trip_targets(row, targets, deleted)
+        return [] if deleted() else self._count_reads(row, outcomes)
+
+    def _before_restore(self, scope_id: str, last: dict, result: ScrapeResult) -> bool:
+        """Whether `last`, the values this read is compared with, are from before the chat was restored.
+
+        A house the browser never read has no such value: its first price is still told.
+        """
+        if result.price_later and last.get("available") is None and last.get("total_price") is None:
+            return False
+        return self.storage.read_before_restore(scope_id, last.get("last_checked_at"))
 
     def _count_reads(self, row, outcomes: list) -> list:
         """Counts failed reads in a row; the poll that makes it UNREADABLE_NOTICE_AFTER is flagged once."""
@@ -117,23 +144,25 @@ class Poller:
             outcomes[0].unreadable = count
         return outcomes
 
-    def _poll_trip_targets(self, row, targets) -> list:
+    def _poll_trip_targets(self, row, targets, deleted) -> list:
         scope_id = row["scope_id"]
         outcomes = []
         facts_done = False
         for target in targets:
             try:
-                outcome = self._poll_trip_target(row, target)
+                outcome = self._poll_trip_target(row, target, deleted)
             except Exception:
                 logger.exception("Failed polling listing %s for trip %s", row["label"], target.trip_id)
                 continue
+            if deleted():
+                break
             outcomes.append(outcome)
             if not facts_done and not outcome.result.error and not outcome.result.fallback_failed:
-                self.record_page_facts(scope_id, row["id"], outcome.result)
+                self.record_page_facts(scope_id, row["id"], outcome.result, deleted)
                 facts_done = True
         return outcomes
 
-    def _poll_trip_target(self, row, target) -> PollOutcome:
+    def _poll_trip_target(self, row, target, deleted) -> PollOutcome:
         scope_id = row["scope_id"]
         with self.storage._connect() as conn:
             state = trip_store.get_check_state(conn, row["id"], target.trip_id)
@@ -169,15 +198,21 @@ class Poller:
         else:
             # Nothing was read for these dates yet: tell the chat what the stay costs.
             changed = first_read = True
+        last = state if state is not None else dict(row)
+        before_restore = not first_read and self._before_restore(scope_id, last, result)
         now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
-        with self.storage._connect() as conn:
-            trip_store.save_check_state(conn, scope_id, row["id"], target.trip_id, snapshot,
-                                        drive_minutes, drive_km, now)
+        if before_restore and result.fallback_failed:
+            now = last["last_checked_at"]  # still the value from before the restore
+        if not deleted():
+            with self.storage._connect() as conn:
+                trip_store.save_check_state(conn, scope_id, row["id"], target.trip_id, snapshot,
+                                            drive_minutes, drive_km, now)
         outcome = PollOutcome(row, changed, result, target.trip_id, target, (drive_minutes, drive_km))
         outcome.first_read = first_read
+        outcome.before_restore = before_restore
         return outcome
 
-    def poll_listing_row(self, row) -> tuple[bool, ScrapeResult]:
+    def poll_listing_row(self, row, deleted: Callable[[], bool] = lambda: False) -> tuple[bool, ScrapeResult]:
         check_in = parse_date(row["check_in"])
         check_out = parse_date(row["check_out"])
         if check_in is None or check_out is None:
@@ -199,8 +234,10 @@ class Poller:
         if result.fallback_failed:
             keep_last_known(result, row)
         drive_minutes, drive_km = self._drive_for_scope(row["scope_id"], result, row)
+        if deleted():
+            return False, result
         changed = self.storage.apply_poll_result(row["id"], result, drive_minutes, drive_km)
-        self.record_page_facts(row["scope_id"], row["id"], result)
+        self.record_page_facts(row["scope_id"], row["id"], result, deleted)
         return changed, result
 
     def poll_all(self, scope_id: str | None = None) -> list[tuple[object, bool, ScrapeResult]]:

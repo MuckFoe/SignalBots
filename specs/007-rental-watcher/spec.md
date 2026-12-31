@@ -127,6 +127,15 @@ availability changes.
   dates and guest count. The first check after a trip's end date sends one
   notice that the trip is over, and no more checks for its dates. A trip is
   over the day after its end date (server time).
+- **FR17** — When a deleted chat is restored (spec 016 FR21), nothing that
+  changed while it was deleted is announced. The first good read of each stay
+  after the restore saves new values and history without a message, also when a
+  requirement result (spec 014) changes with it; a change found by a later read
+  is announced. A read that gave no new price or availability leaves this open
+  for the next one. A trip that ended meanwhile gets no "is over" message, and
+  stay changes not told yet (spec 011) count as told. A `check` by hand still
+  shows the change, and a fewo-direkt house never read before still gets its
+  "First check of …".
 
 ## Acceptance criteria
 
@@ -165,6 +174,9 @@ availability changes.
 - **FR16** — An availability alert for house 3 in "Skiing" begins "Trip
   'Skiing': 14-21 February 2027 · 6 guests". The day after 21.2. the chat gets
   one "Trip 'Skiing' is over" message and house 3 is checked for its own dates.
+- **FR17** — A house at 700 € when its chat was deleted costs 800 € after the
+  restore: the first check saves 800 € and sends nothing. At the next check it
+  costs 900 €: one change message.
 
 ## Open questions
 
@@ -174,4 +186,4 @@ generic, read with the LLM, and kept per group (FR3).
 
 ## Sources
 
-Tests: `test_scope_migration.py`. The scrapers and the poller have no tests.
+Tests: `test_scope_migration.py`, `test_restore_alerts.py` (FR17). The scrapers and the poller have no tests.

@@ -1,0 +1,329 @@
+{
+ "version": 1,
+ "tables": {
+  "vacation_prep_done": [
+   {
+    "vacation_id": 1,
+    "vacation_chore_id": 1,
+    "sender": "+491700000001",
+    "done_at": "2026-12-31 13:17:08"
+   }
+  ],
+  "action_logs": [
+   {
+    "id": 1,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "+491700000001",
+    "action_type": "add_chore",
+    "chore_name": "Müll",
+    "details": "weekly",
+    "created_at": "2026-12-31 13:17:08"
+   }
+  ],
+  "admin_setup_codes": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "code": "setup-code",
+    "created_at": "2026-12-31 13:17:08"
+   }
+  ],
+  "chat_admins": [
+   {
+    "id": 1,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "+491700000001",
+    "created_at": "2026-12-31 13:17:08"
+   }
+  ],
+  "chat_settings": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "language": "de",
+    "updated_at": "2026-12-31 13:17:08",
+    "quiet_start_minutes": 60,
+    "quiet_end_minutes": 420,
+    "auth_reminder_enabled": 1,
+    "bot_id": "",
+    "timezone": "Europe/Berlin"
+   }
+  ],
+  "chore_logs": [
+   {
+    "id": 1,
+    "chore_id": 1,
+    "sender": "+491700000001",
+    "done_at": "2026-12-31 13:17:08",
+    "scope_id": "group:Z3JvdXAtYQ",
+    "chore_name": "Müll",
+    "one_shot": 0,
+    "count_in_stats": 1
+   },
+   {
+    "id": 2,
+    "chore_id": 1,
+    "sender": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "done_at": "2026-12-31 13:17:08",
+    "scope_id": "group:Z3JvdXAtYQ",
+    "chore_name": "Müll",
+    "one_shot": 0,
+    "count_in_stats": 1
+   },
+   {
+    "id": 3,
+    "chore_id": 3,
+    "sender": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "done_at": "2026-12-31 13:17:08",
+    "scope_id": "group:Z3JvdXAtYQ",
+    "chore_name": "Paket",
+    "one_shot": 1,
+    "count_in_stats": 1
+   }
+  ],
+  "chores": [
+   {
+    "id": 2,
+    "name": "Bad",
+    "reminder_interval_minutes": 10080,
+    "created_at": "2026-12-31 13:17:08",
+    "last_reminded_at": null,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "reminder_schedule": "interval:1:weeks",
+    "requires_confirmation": 1,
+    "repeat_reminder_minutes": 1440,
+    "repeat_reminder_schedule": "interval:1:days",
+    "reminder_at_minutes": null,
+    "vacation_delay_seconds": 0,
+    "one_shot": 0,
+    "skipped_at": "2027-01-07 07:00:00",
+    "count_in_stats": 1
+   },
+   {
+    "id": 1,
+    "name": "Müll",
+    "reminder_interval_minutes": 10080,
+    "created_at": "2026-12-31 13:17:08",
+    "last_reminded_at": null,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "reminder_schedule": "interval:1:weeks",
+    "requires_confirmation": 1,
+    "repeat_reminder_minutes": 1440,
+    "repeat_reminder_schedule": "interval:1:days",
+    "reminder_at_minutes": 1080,
+    "vacation_delay_seconds": 0,
+    "one_shot": 0,
+    "skipped_at": null,
+    "count_in_stats": 1
+   }
+  ],
+  "command_usage": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "+491700000001",
+    "command_key": "help",
+    "usage_count": 1,
+    "updated_at": "2026-12-31 13:17:08"
+   }
+  ],
+  "llm_log": [
+   {
+    "id": 1,
+    "created_at": "2026-12-31 13:17:08",
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "text": "Müll ist raus",
+    "context": "chores: Müll",
+    "raw_output": "{}",
+    "outcome": "ok",
+    "latency_ms": 120
+   }
+  ],
+  "member_names": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "+491700000001",
+    "display_name": "Anna",
+    "created_at": "2026-12-31 13:17:08",
+    "updated_at": "2026-12-31 13:17:08"
+   },
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "display_name": "Ben",
+    "created_at": "2026-12-31 13:17:08",
+    "updated_at": "2026-12-31 13:17:08"
+   }
+  ],
+  "member_vacations": [
+   {
+    "id": 1,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "+491700000001",
+    "starts_at": "2026-12-31 13:17:08",
+    "ends_at": "2027-01-14 13:17:08",
+    "status": "prep",
+    "created_at": "2026-12-31 13:17:08",
+    "ended_at": null
+   }
+  ],
+  "pending_chore_adds": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "name": "Keller",
+    "reminder_interval_minutes": 10080,
+    "requested_by": "+491700000001",
+    "expires_at": "2026-12-31 13:27:08",
+    "created_at": "2026-12-31 13:17:08",
+    "reminder_schedule": "interval:1:weeks"
+   }
+  ],
+  "pending_chore_edits": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "requested_by": "+491700000001",
+    "chore_name": "Müll",
+    "field": "",
+    "expires_at": "2027-01-01 13:17:08",
+    "created_at": "2026-12-31 13:17:08",
+    "last_activity_at": "2026-12-31 13:17:08",
+    "previous_step": "",
+    "step": "choose"
+   }
+  ],
+  "pending_chore_setups": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "requested_by": "+491700000001",
+    "step": "name",
+    "name": "",
+    "reminder_schedule": "",
+    "expires_at": "2027-01-01 13:17:08",
+    "created_at": "2026-12-31 13:17:08",
+    "reminder_at_minutes": null,
+    "one_shot": 0,
+    "count_in_stats": null,
+    "last_activity_at": "2026-12-31 13:17:08",
+    "previous_step": ""
+   }
+  ],
+  "pending_llm_actions": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "requested_by": "+491700000001",
+    "intent": "delete_chore",
+    "plan_json": "{}",
+    "expires_at": "2026-12-31 13:22:08",
+    "created_at": "2026-12-31 13:17:08"
+   }
+  ],
+  "pending_member_names": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "requested_by": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "chore_name": "Müll",
+    "expires_at": "2027-01-01 13:17:08",
+    "created_at": "2026-12-31 13:17:08",
+    "last_activity_at": "2026-12-31 13:17:08",
+    "previous_step": "",
+    "step": "name"
+   }
+  ],
+  "pending_vacation_chore_adds": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "requested_by": "+491700000001",
+    "step": "name",
+    "expires_at": "2027-01-01 13:17:08",
+    "created_at": "2026-12-31 13:17:08",
+    "last_activity_at": "2026-12-31 13:17:08",
+    "previous_step": ""
+   }
+  ],
+  "pending_vacation_setups": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "requested_by": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "step": "when",
+    "delay_days": 0,
+    "expires_at": "2027-01-01 13:17:08",
+    "created_at": "2026-12-31 13:17:08",
+    "last_activity_at": "2026-12-31 13:17:08",
+    "previous_step": ""
+   }
+  ],
+  "reset_requests": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "requested_by": "+491700000001",
+    "token": "token",
+    "expires_at": "2026-12-31 13:27:08",
+    "created_at": "2026-12-31 13:17:08"
+   }
+  ],
+  "vacation_chores": [
+   {
+    "id": 2,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "name": "Fenster",
+    "created_at": "2026-12-31 13:17:08"
+   },
+   {
+    "id": 1,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "name": "Pflanzen",
+    "created_at": "2026-12-31 13:17:08"
+   }
+  ],
+  "chat_groups": [
+   {
+    "id": 1,
+    "group_id": "Z3JvdXAtYQ",
+    "created_at": "2026-12-31 13:17:08"
+   }
+  ],
+  "bot_state": [
+   {
+    "key": "last_auth_reminder_at:group:Z3JvdXAtYQ",
+    "value": "2026-12-31 13:17:08",
+    "updated_at": "2026-12-31 13:17:08"
+   }
+  ],
+  "contacts": [
+   {
+    "id": 1,
+    "number": "+491700000001",
+    "created_at": "2026-12-31 13:17:08"
+   },
+   {
+    "id": 2,
+    "number": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "created_at": "2026-12-31 13:17:08"
+   }
+  ]
+ },
+ "counts": {
+  "vacation_prep_done": 1,
+  "action_logs": 1,
+  "admin_setup_codes": 1,
+  "chat_admins": 1,
+  "chat_settings": 1,
+  "chore_logs": 3,
+  "chores": 2,
+  "command_usage": 1,
+  "llm_log": 1,
+  "member_names": 2,
+  "member_vacations": 1,
+  "pending_chore_adds": 1,
+  "pending_chore_edits": 1,
+  "pending_chore_setups": 1,
+  "pending_llm_actions": 1,
+  "pending_member_names": 1,
+  "pending_vacation_chore_adds": 1,
+  "pending_vacation_setups": 1,
+  "reset_requests": 1,
+  "vacation_chores": 2,
+  "chat_groups": 1,
+  "bot_state": 1,
+  "contacts": 2
+ },
+ "digest": "072d392f9378c9c917e950eb0aab08e6510ba9f8f092e0ae3a7cd33b8c0d8165"
+}

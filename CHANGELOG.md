@@ -1,5 +1,96 @@
 # Changelog
 
+## 2026-12-31 – Delete a group, with a backup for 90 days
+
+### For the groups
+
+```chores-de
+🗑️ Neu: Ihr könnt eure Gruppe beim Bot löschen
+
+Wenn ihr den Bot nicht mehr braucht, schreibt ein Admin: admin gruppe löschen
+Gibt es keine Admins, darf das jede Person in der Gruppe.
+
+❓ Der Bot zeigt euch zuerst, was er löscht, und fragt nach. Erst mit „ja löschen“ geht es los. Danach verabschiedet er sich und verlässt die Gruppe.
+
+💾 Aus Versehen gelöscht? Wer den Bot betreibt, kann 90 Tage lang alles wiederherstellen. Den Code dafür schickt der Bot zum Abschied.
+
+⏰ Außerdem: Hat eine Aufgabe eine eigene Uhrzeit, z. B. 18:00, kommt jetzt jede Erinnerung um diese Zeit. Bisher kamen die späteren manchmal schon um 8:00.
+```
+
+```chores-en
+🗑️ New: you can delete your group from the bot
+
+If you no longer need the bot, an admin writes: admin delete group
+If there are no admins, anyone in the group can do it.
+
+❓ The bot first shows what it will delete and asks you to confirm. Nothing happens until you reply "yes delete". Then it says goodbye and leaves the group.
+
+💾 Deleted by mistake? The person who runs the bot can bring everything back for 90 days. The bot sends you the code for that when it says goodbye.
+
+⏰ Also: if a chore has its own time, e.g. 18:00, every reminder now comes at that time. Until now, later ones sometimes came at 8:00.
+```
+
+```rentals-de
+🗑️ Neu: Ihr könnt eure Gruppe beim Bot löschen
+
+Wenn ihr den Bot nicht mehr braucht, schreibt ein Admin: admin gruppe löschen
+Gibt es keine Admins, darf das jede Person in der Gruppe.
+
+❓ Der Bot zeigt euch zuerst, was er löscht, und fragt nach. Erst mit „ja löschen“ geht es los. Danach verabschiedet er sich und verlässt die Gruppe.
+
+💾 Aus Versehen gelöscht? Wer den Bot betreibt, kann 90 Tage lang alles wiederherstellen, auch Häuser und Reisen. Den Code dafür schickt der Bot zum Abschied.
+```
+
+```rentals-en
+🗑️ New: you can delete your group from the bot
+
+If you no longer need the bot, an admin writes: admin delete group
+If there are no admins, anyone in the group can do it.
+
+❓ The bot first shows what it will delete and asks you to confirm. Nothing happens until you reply "yes delete". Then it says goodbye and leaves the group.
+
+💾 Deleted by mistake? The person who runs the bot can bring everything back for 90 days, including houses and trips. The bot sends you the code for that when it says goodbye.
+```
+
+```expenses-de
+🗑️ Neu: Ihr könnt eure Gruppe beim Bot löschen
+
+Wenn ihr den Bot nicht mehr braucht, schreibt ein Admin genau das: admin gruppe löschen
+Gibt es keine Admins, darf das jede Person in der Gruppe.
+
+❓ Der Bot zeigt euch zuerst, was er löscht, und fragt nach. Erst mit „ja löschen“ geht es los. Danach verabschiedet er sich und verlässt die Gruppe.
+
+💾 Aus Versehen gelöscht? Wer den Bot betreibt, kann 90 Tage lang alles wiederherstellen, auch Ausgaben und Rückzahlungen. Den Code dafür schickt der Bot zum Abschied.
+```
+
+```expenses-en
+🗑️ New: you can delete your group from the bot
+
+If you no longer need the bot, an admin writes exactly this: admin delete group
+If there are no admins, anyone in the group can do it.
+
+❓ The bot first shows what it will delete and asks you to confirm. Nothing happens until you reply "yes delete". Then it says goodbye and leaves the group.
+
+💾 Deleted by mistake? The person who runs the bot can bring everything back for 90 days, including expenses and settlements. The bot sends you the code for that when it says goodbye.
+```
+
+### Under the hood
+
+- Spec 016. The router runs deletions and restores in one worker thread
+  (`group_data.py`, `group_data_jobs.py`, `backup_files.py`, `router_data.py`). Each bot has
+  `/internal/backup/{count,export,delete,import}` on top of `scope_backup.py`, and
+  `scope_guard.py` keeps late work from writing to or messaging a deleted chat. Both files are
+  byte-identical in all three bots.
+- Backups: one JSON file per chat in the new volume `group-backups` (`/backups`, bot-router
+  only), checked before anything is removed, expired after 90 days.
+- Operator: `python group_backups.py chats | delete | list | restore | remove | log`. Messages
+  about stuck jobs go to `RENTAL_OPERATOR_NUMBER`, or only to the log if it is not set.
+- Free text: new kind `delete_group` in the chore and rental bots; it only leads to the
+  router's question.
+- After a restore, reminders and alerts from the time in between are not sent. For that, the
+  chore bot's reminder times are now counted from when a reminder was due (spec 004 FR2, FR14).
+- `broadcast_changelog.py` skips chats that are deleted, or being deleted or restored.
+
 ## 2026-12-30 – Page reader: switch to spec 015 after the trial (operator only)
 
 No chat notices anything, so there is no message.

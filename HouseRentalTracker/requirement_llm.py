@@ -18,6 +18,7 @@ from typing import Optional
 
 import llm_extract
 import page_store
+import scope_guard
 from requirement_parse import Condition
 
 logger = logging.getLogger(__name__)
@@ -112,8 +113,10 @@ def answer(conn: sqlite3.Connection, scope_id: str, listing_id: int, name: str, 
            *, ask_ok: bool) -> Optional[PageAnswer]:
     """The answer for the current kept text, asking the LLM once if ``ask_ok`` and none is cached.
 
-    None: no kept text, ``ask_ok`` False with no fresh answer, or the LLM off or unreachable.
+    None: no kept text, ``ask_ok`` False with no fresh answer, the LLM off or unreachable, or the
+    chat deleted while the LLM was asked (spec 016 FR7).
     """
+    deletions = scope_guard.deletions(scope_id)
     page = page_store.get(conn, scope_id, listing_id)
     if page is None:
         return None
@@ -128,7 +131,7 @@ def answer(conn: sqlite3.Connection, scope_id: str, listing_id: int, name: str, 
     if not ask_ok:
         return None
     got = _ask(page.text, name, cond)
-    if got is None:
+    if got is None or scope_guard.deletions(scope_id) != deletions:
         return None
     conn.execute(
         "INSERT OR REPLACE INTO requirement_page_answer "

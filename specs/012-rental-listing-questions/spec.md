@@ -133,6 +133,11 @@ page says apart from what the bot added.
   names no trip and the chat has exactly one (or, for removing a requirement,
   one trip has it), THE SYSTEM SHALL take that one. A name may be the start of
   a house's name ("Haus am See" for "Haus am See mit Steg") (2026-12-30).
+- **FR26** WHEN a member asks in plain words that the bot go for good and delete
+  everything stored for the chat, and asks for nothing else in that message, THE
+  SYSTEM SHALL change nothing and pass `{"action": "delete_group"}` to the
+  router, which checks the admin rule and asks for confirmation (spec 016,
+  2026-12-31).
 
 ## Non-functional requirements
 

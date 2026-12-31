@@ -11,7 +11,7 @@ that bot has settings for it: a group once set up (it has an admin), a direct
 chat once it has written to the bot. The router decides which bot that is now:
 a chat switched to another bot, or moved to another platform, only gets news of
 the bot it uses today. Signal groups are only targeted if the bot is still a
-member.
+member. Chats whose data is deleted, or being deleted or restored, get nothing.
 """
 
 import base64
@@ -36,7 +36,9 @@ for scope_id, language in c.execute("SELECT scope_id, language FROM chat_setting
     if scope_id.startswith('dm:') or (scope_id.startswith('group:') and scope_id in admins):
         print(scope_id + '\\t' + (language or 'en'))
 """
-# The router's view: which bot each chat uses now, and which chats have moved away.
+# The router's view: which bot each chat uses now, which chats have moved away, and which are
+# deleted (an unfinished delete or restore job, or silenced). A router from before spec 016 has
+# no tables for the last.
 ROUTER_QUERY = """
 import os, sqlite3
 c = sqlite3.connect(os.environ['DATABASE_PATH'])
@@ -44,6 +46,11 @@ for scope_id, job in c.execute('SELECT scope_id, job FROM group_jobs'):
     print('job\\t' + scope_id + '\\t' + job)
 for (scope_id,) in c.execute('SELECT scope_id FROM moved_scopes'):
     print('moved\\t' + scope_id)
+tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+for table in ('group_data_jobs', 'silenced_chats'):
+    if table in tables:
+        for (scope_id,) in c.execute('SELECT scope_id FROM ' + table):
+            print('deleted\\t' + scope_id)
 """
 
 
@@ -69,16 +76,19 @@ def signal_member_groups(ssh: paramiko.SSHClient) -> set[str]:
     return {group["internal_id"] for group in json.loads(out) if group.get("members")}
 
 
-def router_view(ssh: paramiko.SSHClient) -> tuple[dict[str, str], set[str]]:
+def router_view(ssh: paramiko.SSHClient) -> tuple[dict[str, str], set[str], set[str]]:
     jobs: dict[str, str] = {}
     moved: set[str] = set()
+    deleted: set[str] = set()
     for line in remote_python(ssh, "bot-router", ROUTER_QUERY).splitlines():
         parts = line.split("\t")
         if parts[0] == "job" and len(parts) == 3:
             jobs[parts[1]] = parts[2]
         elif parts[0] == "moved" and len(parts) == 2:
             moved.add(parts[1])
-    return jobs, moved
+        elif parts[0] == "deleted" and len(parts) == 2:
+            deleted.add(parts[1])
+    return jobs, moved, deleted
 
 
 def send(ssh: paramiko.SSHClient, scope_id: str, message: str) -> str:
@@ -112,7 +122,7 @@ def main() -> None:
     ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     ssh.connect(HOST, username=USER, password=PASSWORD, timeout=20)
     signal_groups = signal_member_groups(ssh)
-    current_job, moved = router_view(ssh)
+    current_job, moved, deleted = router_view(ssh)
 
     targets = []
     for job, container in CONTAINERS.items():
@@ -123,6 +133,9 @@ def main() -> None:
                 continue
             scope_id, language = line.split("\t")
             chat_id = scope_id.split(":", 1)[1]
+            if scope_id in deleted:
+                print(f"skip {scope_id} ({job}): deleted, or being deleted or restored")
+                continue
             if scope_id in moved:
                 print(f"skip {scope_id} ({job}): moved to another platform")
                 continue

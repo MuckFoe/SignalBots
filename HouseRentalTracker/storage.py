@@ -13,6 +13,7 @@ import listing_facts
 import page_store
 import requirement_llm
 import requirement_store
+import scope_backup
 import scope_migration
 import trip_store
 import watch_store
@@ -33,6 +34,10 @@ def _utc_iso(moment: datetime | None) -> str | None:
     return moment.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
+# bot_state key prefix: when the chat's data last came back from a backup (spec 016 FR21).
+RESTORED_AT = "restored_at"
+
+
 def _berlin_day_bounds(day: date) -> tuple[str, str]:
     start = datetime.combine(day, time(), tzinfo=BERLIN)
     end = datetime.combine(day + timedelta(days=1), time(), tzinfo=BERLIN)
@@ -51,6 +56,63 @@ MIGRATION = scope_migration.MigrationSpec(
         ("listings", "added_by", _IN_SCOPE),
         ("listing_fact", "author_member_id", _IN_SCOPE),
     ),
+    scoped_state_keys=(RESTORED_AT,),
+)
+
+
+def _clear_shared_rows(conn: sqlite3.Connection, scope_id: str) -> None:
+    # The page cache is shared: only what another chat tracks stays. Answers and
+    # changes of listings that are already gone (a late poll can still write
+    # them) no longer say whose they were, so they go with the next deletion.
+    others = "FROM listings WHERE scope_id != ?"
+    for table in ("page_answers", "calendars"):
+        conn.execute(f"DELETE FROM {table} WHERE url NOT IN (SELECT url {others})", (scope_id,))
+    conn.execute("UPDATE page_answers SET asked_scope = NULL, asked_at = NULL WHERE asked_scope = ?", (scope_id,))
+    # The reads themselves stay: they count towards every chat's load limits.
+    conn.execute(f"UPDATE reads SET listing_id = NULL WHERE listing_id NOT IN (SELECT id {others})", (scope_id,))
+    for table in ("listing_changes", "stay_changes"):
+        conn.execute(f"DELETE FROM {table} WHERE listing_id NOT IN (SELECT id FROM listings)")
+
+
+def _settle_restored_chat(conn: sqlite3.Connection, scope_id: str, now: datetime) -> None:
+    """After a restore: nothing that fell into the time the chat was deleted is announced.
+
+    Prices and requirement results are held back by the checks themselves, with
+    Storage.read_before_restore. Runs inside the import's transaction, also for a
+    dry run, and must not commit.
+    """
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    conn.execute(
+        "INSERT INTO bot_state (key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+        (f"{RESTORED_AT}:{scope_id}", _utc_iso(now)),
+    )
+    today = now.astimezone().date().isoformat()  # the server's day, as in app._announce_ended_trips
+    conn.execute(
+        "UPDATE trips SET ended_notified = ? WHERE scope_id = ? AND end_date < ? AND ended_notified IS NULL",
+        (today, scope_id, today),
+    )
+    for (listing_id,) in conn.execute("SELECT id FROM listings WHERE scope_id = ?", (scope_id,)).fetchall():
+        watch_store.mark_sent(conn, [change["id"] for change in watch_store.unsent_changes(conn, listing_id)], now)
+
+
+BACKUP = scope_backup.BackupSpec(
+    version=1,
+    migration=MIGRATION,
+    children=tuple(
+        (table, "listing_id IN (SELECT id FROM listings WHERE scope_id = ?)")
+        for table in ("listing_changes", "stay_changes")
+    ),
+    unscoped=("calendars", "page_answers", "reads", "site_state"),
+    summary=(
+        ("listings", "listings", "Unterkünfte"),
+        ("trips", "trips", "Reisen"),
+        ("trip_requirement", "requirements", "Anforderungen"),
+        ("listing_fact", "listing details", "Angaben zu Unterkünften"),
+    ),
+    cleanup=_clear_shared_rows,
+    after_import=_settle_restored_chat,
 )
 
 
@@ -78,6 +140,39 @@ class Storage:
         with self._connect() as conn:
             scope_migration.merge_member(conn, MIGRATION, scope_id, old_sender, new_sender)
             conn.commit()
+
+    def backup_count(self, scope_id: str, group_id: str | None) -> dict[str, int]:
+        with self._connect() as conn:
+            return scope_backup.count(conn, BACKUP, scope_id, group_id)
+
+    def backup_export(self, scope_id: str, group_id: str | None) -> dict:
+        with self._connect() as conn:
+            return scope_backup.export(conn, BACKUP, scope_id, group_id)
+
+    def backup_delete(self, scope_id: str, group_id: str | None, digest: str | None) -> None:
+        with self._connect() as conn:
+            scope_backup.delete(conn, BACKUP, scope_id, group_id, digest)
+            conn.commit()
+
+    def backup_import(
+        self, part: dict, from_scope: str, to_scope: str, to_group_id: str | None, now: datetime, dry_run: bool = False
+    ) -> dict:
+        with self._connect() as conn:
+            counts = scope_backup.load(conn, BACKUP, part, from_scope, to_scope, to_group_id, now)
+            members = scope_migration.list_members(conn, MIGRATION, to_scope)
+            if dry_run:
+                conn.rollback()
+            else:
+                conn.commit()
+        return {"counts": counts, "members": members}
+
+    def read_before_restore(self, scope_id: str, read_at: str | None) -> bool:
+        """Whether a value is from before the chat's data was restored (ISO time, UTC unless it says otherwise)."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT value FROM bot_state WHERE key = ?", (f"{RESTORED_AT}:{scope_id}",)).fetchone()
+        if row is None or not read_at:
+            return False
+        return _utc_iso(datetime.fromisoformat(read_at)) < row["value"]
 
     def is_admin(self, scope_id: str, sender: str) -> bool:
         with self._connect() as conn:
@@ -672,7 +767,6 @@ class Storage:
     ) -> bool:
         """An exact watch, or with `lengths` a rough one: check_in/check_out are then the period (spec 011)."""
         now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
-
         try:
             with self._connect() as conn:
                 conn.execute(
@@ -776,6 +870,9 @@ class Storage:
             current = self._row_snapshot(row)
             new_snapshot = self._snapshot_dict(result, drive_minutes, drive_km)
             changed = self._notify_snapshot(current) != self._notify_snapshot(new_snapshot)
+            checked_at = now
+            if result.fallback_failed and self.read_before_restore(row["scope_id"], row["last_checked_at"]):
+                checked_at = row["last_checked_at"]  # still the value from before the restore
             update_values = (
                 self._bool_to_int(result.available),
                 result.price_per_night,
@@ -797,7 +894,7 @@ class Storage:
                 self._bool_to_int(result.pets_allowed),
                 result.property_type,
                 result.error,
-                now,
+                checked_at,
                 now if changed else row["last_changed_at"],
                 listing_id,
             )

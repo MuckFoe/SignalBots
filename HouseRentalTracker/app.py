@@ -4,8 +4,8 @@ import os
 import queue
 import threading
 import time
-from datetime import date, datetime
-from typing import Dict, Optional
+from datetime import date, datetime, timezone
+from typing import Any, Dict, Optional
 
 from dotenv import load_dotenv
 from flask import Flask, request
@@ -21,11 +21,13 @@ from commands import (
     text_for,
 )
 import requirement_check
+import scope_backup
+import scope_guard
 import trip_planner
 from poller import Poller, load_custom_hosts
 from scrapers import ScraperRegistry
 from signal_client import SignalClient
-from storage import Storage
+from storage import BACKUP, Storage
 from whatsapp_client import WhatsAppClient, is_whatsapp_target
 
 
@@ -52,7 +54,7 @@ load_custom_hosts(storage, registry)
 poller = Poller(storage, registry)
 signal = SignalClient(SIGNAL_API_URL, SIGNAL_BOT_NUMBER)
 whatsapp = WhatsAppClient(WHATSAPP_API_URL, WHATSAPP_API_KEY)
-outbound_messages: queue.Queue[Dict[str, str]] = queue.Queue()
+outbound_messages: queue.Queue[Dict[str, Any]] = queue.Queue()
 
 
 def _parse_poll_times(raw: str) -> list[tuple[int, int]]:
@@ -82,6 +84,7 @@ def _queue_signal_reply(group_id: Optional[str], recipient: str, message: str) -
             "target_type": target_type,
             "target": group_id or recipient,
             "message": message,
+            "deletions": scope_guard.deletions(f"{target_type}:{group_id or recipient}"),
         }
     )
 
@@ -96,20 +99,46 @@ def _notify_scope(scope_id: str, message: str) -> None:
         _queue_signal_reply(None, number, message)
 
 
+def _send_next() -> None:
+    item = outbound_messages.get()
+    try:
+        scope_id = f"{item['target_type']}:{item['target']}"
+        if scope_guard.is_blocked(scope_id) or scope_guard.deletions(scope_id) != item["deletions"]:
+            app.logger.info("Dropped a message to a deleted chat.")
+        elif is_whatsapp_target(item["target"]):
+            whatsapp.send_message(item["target"], item["message"])
+        elif item["target_type"] == "group":
+            signal.send_group_message(item["target"], item["message"])
+        else:
+            signal.send_message(item["target"], item["message"])
+    except Exception as exc:
+        app.logger.exception("Failed sending Signal reply: %s", exc)
+    finally:
+        outbound_messages.task_done()
+
+
 def _run_signal_send_loop() -> None:
     while True:
-        item = outbound_messages.get()
-        try:
-            if is_whatsapp_target(item["target"]):
-                whatsapp.send_message(item["target"], item["message"])
-            elif item["target_type"] == "group":
-                signal.send_group_message(item["target"], item["message"])
-            else:
-                signal.send_message(item["target"], item["message"])
-        except Exception as exc:
-            app.logger.exception("Failed sending Signal reply: %s", exc)
-        finally:
-            outbound_messages.task_done()
+        _send_next()
+
+
+def _sweep_deleted_chats() -> None:
+    """After work that a deletion may have overtaken: delete what it wrote late."""
+    try:
+        scope_guard.sweep(storage.backup_delete)
+    except Exception as exc:
+        app.logger.exception("Failed cleaning up after a deleted chat: %s", exc)
+
+
+def _deletion_counts() -> dict[str, int]:
+    """Noted when background work starts, for _deleted_since."""
+    return {row["scope_id"]: scope_guard.deletions(row["scope_id"]) for row in storage.list_all_active_listings()}
+
+
+def _deleted_since(before: dict[str, int], scope_id: str) -> bool:
+    """Whether the chat was deleted since then, even if it is in use again."""
+    now = scope_guard.deletions(scope_id)
+    return before.setdefault(scope_id, now) != now
 
 
 def _poll_slot_key(now: datetime) -> str:
@@ -131,19 +160,27 @@ def _run_poll(pass_scheduled: bool = False) -> None:
     if pass_scheduled:
         storage.set_poll_state("last_scheduled_poll_key", _poll_slot_key(now))
 
-    _announce_ended_trips()
-    _report(poller.poll_all())
+    before = _deletion_counts()
+    try:
+        _announce_ended_trips()
+        _report(poller.poll_all(), before=before)
+    finally:
+        _sweep_deleted_chats()
 
 
-def _report(outcomes, asked_scopes=(), first_read=False) -> None:
+def _report(outcomes, asked_scopes=(), first_read=False, before=None) -> None:
     """Tell each chat what a check found: changes, unreadable sites, requirement results.
 
     `asked_scopes` asked for this check by hand (browser_sites): they get the result even unchanged.
     `first_read` is only informational: each outcome carries its own first_read flag.
+    `before` is _deletion_counts() from the start of the check: a chat deleted since then is told nothing.
+    A change since before a restore is told only to a chat that asked (spec 016 FR21).
     """
+    before = {} if before is None else before
+    outcomes = [outcome for outcome in outcomes if not _deleted_since(before, outcome[0]["scope_id"])]
     for outcome in outcomes:
         row, changed, result = outcome
-        if changed or row["scope_id"] in asked_scopes:
+        if (changed and not getattr(outcome, "before_restore", False)) or row["scope_id"] in asked_scopes:
             _notify_scope(
                 row["scope_id"],
                 format_change_message(storage, row["scope_id"], row["label"], result, outcome.target,
@@ -158,7 +195,8 @@ def _report(outcomes, asked_scopes=(), first_read=False) -> None:
         app.logger.exception("Requirement check after poll failed")
         alerts = []
     for scope_id, message in alerts:
-        _notify_scope(scope_id, message)
+        if not _deleted_since(before, scope_id):
+            _notify_scope(scope_id, message)
 
 
 def _announce_ended_trips() -> None:
@@ -168,16 +206,34 @@ def _announce_ended_trips() -> None:
         trip_planner.mark_ended_notified(storage, trip.scope_id, trip.id, today)
 
 
+def _browser_round() -> None:
+    before: dict[str, int] = {}
+    try:
+        before = _deletion_counts()
+
+        def report(outcomes, asked_scopes=(), first_read=False) -> None:
+            _report(outcomes, asked_scopes, first_read, before)
+
+        browser_sites.tick(storage, poller, browser_sites.now(), report, signal_client=signal)
+    except Exception as exc:
+        app.logger.exception("Browser read loop error: %s", exc)
+    _sweep_deleted_chats()
+    try:
+        if any(_deleted_since(before, scope_id) for scope_id in list(before)):
+            # The answer for a house that no chat tracks any more names no chat, so the sweep
+            # misses it if the chat is in use again. Deleting "no chat" clears such leftovers.
+            storage.backup_delete("", None, None)
+    except Exception as exc:
+        app.logger.exception("Failed cleaning up after a deleted chat: %s", exc)
+
+
 def _run_browser_loop() -> None:
     """Spec 015 on the watcher: read the sites only a browser can read, at their pace."""
     if not browser_sites.enabled():
         app.logger.info("Browser reads off: PAGE_READER_URL or PAGE_READER_TOKEN is not set.")
         return
     while True:
-        try:
-            browser_sites.tick(storage, poller, browser_sites.now(), _report, signal_client=signal)
-        except Exception as exc:
-            app.logger.exception("Browser read loop error: %s", exc)
+        _browser_round()
         time.sleep(BROWSER_TICK_SECONDS)
 
 
@@ -222,10 +278,11 @@ def internal_migrate() -> tuple[dict, int]:
         return {"error": "from_scope, to_scope and sender required"}, 400
     if storage.has_admins(new_scope):
         return {"error": "target scope already in use"}, 409
-    storage.move_scope(old_scope, new_scope, body.get("from_group_id"), new_group_id)
-    if new_group_id:
-        storage.register_group(new_group_id)
-    storage.add_admin(new_scope, sender)
+    with scope_guard.reopening(new_scope):
+        storage.move_scope(old_scope, new_scope, body.get("from_group_id"), new_group_id)
+        if new_group_id:
+            storage.register_group(new_group_id)
+        storage.add_admin(new_scope, sender)
     return {
         "status": "moved",
         "language": storage.get_language(new_scope),
@@ -245,6 +302,72 @@ def internal_merge_member() -> tuple[dict, int]:
     return {"status": "merged"}, 200
 
 
+@app.post("/internal/backup/count")
+def internal_backup_count() -> tuple[dict, int]:
+    body = request.get_json(silent=True) or {}
+    scope_id = (body.get("scope_id") or "").strip()
+    if not scope_id:
+        return {"error": "scope_id required"}, 400
+    language = body.get("language") or storage.get_language(scope_id)
+    counts = storage.backup_count(scope_id, body.get("group_id"))
+    return {
+        "counts": counts,
+        "total": scope_backup.total(counts),
+        "summary": scope_backup.summarize(BACKUP, counts, language),
+        "language": language,
+    }, 200
+
+
+@app.post("/internal/backup/export")
+def internal_backup_export() -> tuple[dict, int]:
+    body = request.get_json(silent=True) or {}
+    scope_id = (body.get("scope_id") or "").strip()
+    if not scope_id:
+        return {"error": "scope_id required"}, 400
+    return storage.backup_export(scope_id, body.get("group_id")), 200
+
+
+@app.post("/internal/backup/delete")
+def internal_backup_delete() -> tuple[dict, int]:
+    body = request.get_json(silent=True) or {}
+    scope_id = (body.get("scope_id") or "").strip()
+    group_id = body.get("group_id")
+    if not scope_id:
+        return {"error": "scope_id required"}, 400
+    try:
+        with scope_guard.deleting(scope_id) as already_deleted:
+            # A repeated delete must not answer "changed": the router would
+            # replace the good backup with an export of the emptied chat.
+            if already_deleted or not storage.backup_count(scope_id, group_id):
+                digest = None
+            else:
+                digest = body.get("digest")
+            storage.backup_delete(scope_id, group_id, digest)
+    except scope_backup.Changed:
+        return {"error": "changed"}, 409
+    return {"status": "deleted"}, 200
+
+
+@app.post("/internal/backup/import")
+def internal_backup_import() -> tuple[dict, int]:
+    body = request.get_json(silent=True) or {}
+    from_scope = (body.get("from_scope") or "").strip()
+    to_scope = (body.get("to_scope") or "").strip()
+    if not from_scope or not to_scope:
+        return {"error": "from_scope and to_scope required"}, 400
+    now = datetime.now(timezone.utc)
+    arguments = (body.get("part"), from_scope, to_scope, body.get("to_group_id"), now)
+    try:
+        if body.get("dry_run"):
+            return storage.backup_import(*arguments, dry_run=True), 200
+        with scope_guard.reopening(to_scope):
+            return storage.backup_import(*arguments), 200
+    except scope_backup.InUse:
+        return {"error": "in_use"}, 409
+    except scope_backup.Refused as refused:
+        return {"error": "refused", "reason": refused.reason}, 422
+
+
 @app.post("/internal/handle")
 def internal_handle() -> tuple[dict, int]:
     body = request.get_json(silent=True) or {}
@@ -255,13 +378,21 @@ def internal_handle() -> tuple[dict, int]:
     if not scope_id or not sender:
         return {"error": "scope_id and sender required"}, 400
 
-    storage.register_contact(sender)
-    if group_id:
-        storage.register_group(group_id)
+    with scope_guard.reopening(scope_id):
+        storage.register_contact(sender)
+        if group_id:
+            storage.register_group(group_id)
+    answer = _handle(scope_id, sender, message, group_id)
+    if scope_guard.is_blocked(scope_id):  # deleted in the meantime
+        _sweep_deleted_chats()
+        return {"status": "processed", "reply": ""}, 200
+    return answer, 200
 
+
+def _handle(scope_id: str, sender: str, message: str, group_id: Optional[str]) -> dict:
     if group_id and storage.has_bot(scope_id):
         if storage.get_bot_id(scope_id) != runtime_bot_id():
-            return {"status": "ignored_wrong_bot", "reply": ""}, 200
+            return {"status": "ignored_wrong_bot", "reply": ""}
 
     try:
         reply = handle_command(
@@ -278,8 +409,8 @@ def internal_handle() -> tuple[dict, int]:
         reply = text_for(storage, scope_id, "unexpected_error")
 
     if isinstance(reply, dict):
-        return {"status": "processed", **reply}, 200
-    return {"status": "processed", "reply": reply}, 200
+        return {"status": "processed", **reply}
+    return {"status": "processed", "reply": reply}
 
 
 if __name__ == "__main__":

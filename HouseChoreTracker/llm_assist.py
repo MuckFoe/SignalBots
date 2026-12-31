@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 logger = logging.getLogger(__name__)
 
 KINDS = ("action", "unclear", "chatter")
+DELETE_GROUP = "delete_group"  # spec 016 FR4: only passed on to the router, which asks for confirmation
 INTENTS = (
     "add_chore",
     "add_once",
@@ -29,6 +30,7 @@ INTENTS = (
     "set_name",
     "vacation",
     "show",
+    DELETE_GROUP,
 )
 EDIT_FIELDS = ("name", "schedule", "remind_time", "confirmation", "repeat")
 SHOW_TARGETS = ("list", "list_extended", "history", "my_stats", "group_stats", "help", "vacation_status")
@@ -128,6 +130,9 @@ Intents and their slots:
 - set_name: the sender tells the bot their own name. display_name
 - vacation: the sender goes on vacation / is away. when, duration
 - show: read-only. what
+- delete_group: the message asks the bot itself to go for good and delete everything it has stored for this whole
+  chat. Never for one chore or some chores (delete_chore), and never when the bot should stay and only start over
+  with an empty list (kind "unclear", suggestion "admin zurücksetzen" / "admin reset group"). No slots.
 
 Slot formats (use exactly these, the bot parses them literally):
 - name / new_name: a short task title from the user's own words, capitalised. Keep their words and spelling;
@@ -188,6 +193,9 @@ Examples (existing chores: Bad putzen, Müll rausbringen, Küche):
   {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Küche"}},{"intent":"delete_chore","slots":{"chore":"Bad putzen"}},{"intent":"mark_done","slots":{"chore":"Müll rausbringen","member":"Max"}}],"suggestions":[],"confidence":0.85}
 "bad ist sauber, keller auch" (no chore Keller exists) -> {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Bad putzen"}},{"intent":"mark_done","slots":{"chore":null}}],"suggestions":[],"confidence":0.8}
 "haha endlich 😂 bad ist sauber, wer kocht heute?" -> {"kind":"action","actions":[{"intent":"mark_done","slots":{"chore":"Bad putzen"}}],"suggestions":[],"confidence":0.85}
+"wir brauchen dich nicht mehr, lösch alles" -> {"kind":"action","actions":[{"intent":"delete_group","slots":{}}],"suggestions":[],"confidence":0.9}
+"we don't need you any more, delete everything" -> {"kind":"action","actions":[{"intent":"delete_group","slots":{}}],"suggestions":[],"confidence":0.9}
+"die küche brauchen wir nicht mehr, lösch sie" -> {"kind":"action","actions":[{"intent":"delete_chore","slots":{"chore":"Küche"}}],"suggestions":[],"confidence":0.9}
 "wer kommt heute zum essen?" -> {"kind":"chatter","actions":[],"suggestions":[],"confidence":0.95}
 "Max, könntest du heute die Küche machen?" -> {"kind":"chatter","actions":[],"suggestions":[],"confidence":0.9}
 "can you remind us on friday to do the kitchen?" -> {"kind":"action","actions":[{"intent":"add_once","slots":{"name":"Do the kitchen","schedule":"friday"}}],"suggestions":[],"confidence":0.85}
@@ -421,6 +429,10 @@ def parse_output(raw: str | None) -> Interpretation | None:
         action = Action(intent=item["intent"], slots=_clean_slots(item.get("slots")))
         if action not in actions:  # exact duplicates (same intent + cleaned slots) count once
             actions.append(action)
+    # Deleting the whole chat counts only as the message's sole request.
+    others = [action for action in actions if action.intent != DELETE_GROUP]
+    if len(others) < len(actions):
+        actions = others or [Action(intent=DELETE_GROUP, slots=_clean_slots(None))]
     if data["kind"] == "action" and not actions:
         return None
     suggestions = [str(item).strip() for item in data.get("suggestions") or [] if str(item).strip()]

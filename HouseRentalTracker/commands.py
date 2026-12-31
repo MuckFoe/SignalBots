@@ -171,7 +171,7 @@ TEXT = {
         "language_set_en": "This chat's language is now English.",
         "language_set_de": "This chat's language is now German.",
         "language_usage": "Usage: admin language en or admin language de",
-        "admin_help": "🔧 Admin commands:\n- 🌐 admin language de\n- 🔍 admin check",
+        "admin_help": "🔧 Admin commands:\n- 🌐 admin language de\n- 🔍 admin check\n- 🗑️ admin delete group",
         "admin_only": "In groups, put admin in front of this command, e.g.: admin language de",
         "unexpected_error": "⚠️ Something went wrong while handling your command.",
         "unknown": "I don't know that command.\n\n{help}",
@@ -301,7 +301,7 @@ TEXT = {
         "language_set_en": "Die Sprache für diesen Chat ist jetzt Englisch.",
         "language_set_de": "Die Sprache für diesen Chat ist jetzt Deutsch.",
         "language_usage": "So geht's: admin sprache deutsch oder admin sprache englisch",
-        "admin_help": "🔧 Admin-Befehle:\n- 🌐 admin sprache englisch\n- 🔍 admin prüfen",
+        "admin_help": "🔧 Admin-Befehle:\n- 🌐 admin sprache englisch\n- 🔍 admin prüfen\n- 🗑️ admin gruppe löschen",
         "admin_only": "In Gruppen bitte admin vor diesen Befehl schreiben, z.B.: admin sprache englisch",
         "unexpected_error": "⚠️ Beim Verarbeiten deines Befehls ist etwas schiefgelaufen.",
         "unknown": "Diesen Befehl kenne ich nicht.\n\n{help}",
@@ -1085,7 +1085,7 @@ def handle_command(
     sender: str,
     scope_id: str,
     group_id: str | None = None,
-) -> str | list[str]:
+) -> str | list[str] | dict:
     text = message_text.strip()
     language = storage.get_language(scope_id)
     is_group = group_id is not None
@@ -1309,6 +1309,8 @@ def handle_command(
 
     # --- spec 012/013: free text becomes a plan of one or more steps ----------
     plan = free_text.classify_plan(command_text, language, trip_free_text.build_context(storage, scope_id))
+    if plan and plan[0].kind == free_text.DELETE_GROUP:
+        return {"action": "delete_group"}  # spec 016 FR4: the router asks for confirmation and deletes
     plan_reply = action_plan.handle(storage, scope_id, sender, command_text, language, plan, run_command)
     if plan_reply is not None:
         return plan_reply

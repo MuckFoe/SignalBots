@@ -1,0 +1,378 @@
+{
+ "version": 1,
+ "tables": {
+  "listing_changes": [
+   {
+    "id": 1,
+    "listing_id": 1,
+    "changed_at": "2026-12-31 13:17:55",
+    "snapshot_json": "{\"available\": true, \"price_per_night\": null, \"total_price\": 700.0, \"currency\": \"EUR\", \"title\": null, \"location_name\": null, \"lat\": null, \"lon\": null, \"guests_max\": null, \"bedrooms\": null, \"bathrooms\": null, \"rating\": null, \"review_count\": null, \"min_nights\": null, \"cleaning_fee\": null, \"pets_allowed\": null, \"property_type\": null, \"drive_minutes\": 90, \"drive_km\": 80.5, \"scrape_error\": null}"
+   },
+   {
+    "id": 2,
+    "listing_id": 2,
+    "changed_at": "2026-12-31 13:17:55",
+    "snapshot_json": "{\"available\": true, \"price_per_night\": null, \"total_price\": 700.0, \"currency\": \"EUR\", \"title\": null, \"location_name\": null, \"lat\": null, \"lon\": null, \"guests_max\": null, \"bedrooms\": null, \"bathrooms\": null, \"rating\": null, \"review_count\": null, \"min_nights\": null, \"cleaning_fee\": null, \"pets_allowed\": null, \"property_type\": null, \"drive_minutes\": 90, \"drive_km\": 80.5, \"scrape_error\": null}"
+   },
+   {
+    "id": 3,
+    "listing_id": 1,
+    "changed_at": "2026-12-31 13:17:55",
+    "snapshot_json": "{\"available\": true, \"price_per_night\": null, \"total_price\": 650.0, \"currency\": \"EUR\", \"title\": null, \"location_name\": null, \"lat\": null, \"lon\": null, \"guests_max\": null, \"bedrooms\": null, \"bathrooms\": null, \"rating\": null, \"review_count\": null, \"min_nights\": null, \"cleaning_fee\": null, \"pets_allowed\": null, \"property_type\": null, \"drive_minutes\": 90, \"drive_km\": 80.5, \"scrape_error\": null}"
+   }
+  ],
+  "chat_admins": [
+   {
+    "id": 1,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "+491700000001",
+    "created_at": "2026-12-31 13:17:55"
+   }
+  ],
+  "chat_settings": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "language": "de",
+    "drive_origin_name": "Ulm",
+    "drive_origin_lat": 48.4,
+    "drive_origin_lon": 10.0,
+    "bot_id": "",
+    "updated_at": "2026-12-31 13:17:55"
+   }
+  ],
+  "command_usage": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "command_key": "help",
+    "usage_count": 1,
+    "updated_at": "2026-12-31 13:17:55"
+   }
+  ],
+  "custom_hosts": [
+   {
+    "id": 1,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "host_pattern": "example-rentals.de",
+    "adapter_id": "json_ld",
+    "created_at": "2026-12-31 13:17:55"
+   }
+  ],
+  "listing_fact": [
+   {
+    "id": 1,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "listing_id": 1,
+    "mark": "note",
+    "fact_key": "fireplace",
+    "value": "Kamin",
+    "note_text": "hat einen Kamin",
+    "author_member_id": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "source": null,
+    "basis": null,
+    "recorded_at": "2027-03-01"
+   },
+   {
+    "id": 2,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "listing_id": 2,
+    "mark": "note",
+    "fact_key": "fireplace",
+    "value": "Kamin",
+    "note_text": "hat einen Kamin",
+    "author_member_id": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "source": null,
+    "basis": null,
+    "recorded_at": "2027-03-01"
+   }
+  ],
+  "listing_page": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "listing_id": 1,
+    "page_text": "Haus mit Sauna",
+    "text_hash": "ced9f64d374892c34e570de343f82f589294468f6be15a8184c38182c9168a09",
+    "read_at": "2027-03-01T08:00:00"
+   },
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "listing_id": 2,
+    "page_text": "Haus mit Sauna",
+    "text_hash": "ced9f64d374892c34e570de343f82f589294468f6be15a8184c38182c9168a09",
+    "read_at": "2027-03-01T08:00:00"
+   }
+  ],
+  "listings": [
+   {
+    "id": 1,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "label": "Haus 1",
+    "url": "https://example-rentals.de/lake",
+    "adapter_id": "json_ld",
+    "check_in": "2027-07-01",
+    "check_out": "2027-07-08",
+    "guests": 4,
+    "available": 1,
+    "price_per_night": null,
+    "total_price": 650.0,
+    "currency": "EUR",
+    "title": null,
+    "location_name": null,
+    "lat": null,
+    "lon": null,
+    "drive_minutes": 90,
+    "drive_km": 80.5,
+    "guests_max": null,
+    "bedrooms": null,
+    "bathrooms": null,
+    "rating": null,
+    "review_count": null,
+    "min_nights": null,
+    "cleaning_fee": null,
+    "pets_allowed": null,
+    "property_type": null,
+    "scrape_error": null,
+    "last_checked_at": "2026-12-31 13:17:55",
+    "last_changed_at": "2026-12-31 13:17:55",
+    "created_at": "2026-12-31 13:17:55",
+    "added_by": "+491700000001",
+    "failed_reads": 0
+   },
+   {
+    "id": 2,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "label": "Haus 2",
+    "url": "https://example-rentals.de/shared",
+    "adapter_id": "json_ld",
+    "check_in": "2027-07-01",
+    "check_out": "2027-07-08",
+    "guests": 4,
+    "available": 1,
+    "price_per_night": null,
+    "total_price": 700.0,
+    "currency": "EUR",
+    "title": null,
+    "location_name": null,
+    "lat": null,
+    "lon": null,
+    "drive_minutes": 90,
+    "drive_km": 80.5,
+    "guests_max": null,
+    "bedrooms": null,
+    "bathrooms": null,
+    "rating": null,
+    "review_count": null,
+    "min_nights": null,
+    "cleaning_fee": null,
+    "pets_allowed": null,
+    "property_type": null,
+    "scrape_error": null,
+    "last_checked_at": "2026-12-31 13:17:55",
+    "last_changed_at": "2026-12-31 13:17:55",
+    "created_at": "2026-12-31 13:17:55",
+    "added_by": "+491700000001",
+    "failed_reads": 0
+   }
+  ],
+  "pending_add_trips": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "+491700000001",
+    "trip_ids": "1"
+   }
+  ],
+  "pending_listing_adds": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "requested_by": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "step": "url",
+    "url": "",
+    "label": "",
+    "check_in": "",
+    "check_out": "",
+    "guests": 2,
+    "adapter_id": "",
+    "expires_at": "2027-01-01 13:17:55",
+    "created_at": "2026-12-31 13:17:55",
+    "last_activity_at": "2026-12-31 13:17:55",
+    "previous_step": ""
+   }
+  ],
+  "pending_plan": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "+491700000001",
+    "payload": "{\"text\": \"lösche beide\", \"steps\": []}",
+    "asked_at": "2026-12-31T14:17:55"
+   }
+  ],
+  "pending_trip_delete": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "trip_id": 1,
+    "asked_at": "2027-03-01T08:00:00"
+   }
+  ],
+  "pending_trip_question": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "listing_id": 1,
+    "asked_at": "2027-03-01T08:00:00"
+   }
+  ],
+  "requirement_page_answer": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "listing_id": 1,
+    "question_key": "sauna",
+    "text_hash": "h",
+    "verdict": "has",
+    "quote": "mit Sauna",
+    "asked_at": "2027-03-01T08:00:00"
+   },
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "listing_id": 2,
+    "question_key": "sauna",
+    "text_hash": "h",
+    "verdict": "has",
+    "quote": "mit Sauna",
+    "asked_at": "2027-03-01T08:00:00"
+   }
+  ],
+  "trip_check_state": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "listing_id": 1,
+    "trip_id": 1,
+    "snapshot_json": "{\"total_price\": 650.0}",
+    "drive_minutes": 90,
+    "drive_km": 80.5,
+    "last_checked_at": "2027-03-01T08:00:00",
+    "dates_stale": 0
+   },
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "listing_id": 2,
+    "trip_id": 1,
+    "snapshot_json": "{\"total_price\": 650.0}",
+    "drive_minutes": 90,
+    "drive_km": 80.5,
+    "last_checked_at": "2027-03-01T08:00:00",
+    "dates_stale": 0
+   }
+  ],
+  "trip_listings": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "trip_id": 1,
+    "listing_id": 1,
+    "added_at": "2026-12-31 13:17:55"
+   },
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "trip_id": 1,
+    "listing_id": 2,
+    "added_at": "2026-12-31 13:17:55"
+   }
+  ],
+  "trip_requirement": [
+   {
+    "id": 1,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "trip_id": 1,
+    "name": "Sauna",
+    "name_key": "sauna",
+    "kind": "yes_no",
+    "subject": "sauna",
+    "op": null,
+    "number": null,
+    "unit": null,
+    "wanted": 1,
+    "text": null,
+    "created_at": "2026-12-31 13:17:55"
+   }
+  ],
+  "trip_requirement_result": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "trip_id": 1,
+    "listing_id": 1,
+    "req_key": "req:1",
+    "result": "met",
+    "fact_value": "Sauna",
+    "checked_at": "2027-03-01T08:00:00"
+   },
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "trip_id": 1,
+    "listing_id": 2,
+    "req_key": "req:1",
+    "result": "met",
+    "fact_value": "Sauna",
+    "checked_at": "2027-03-01T08:00:00"
+   }
+  ],
+  "trips": [
+   {
+    "id": 1,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "name": "Sommer",
+    "name_key": "sommer",
+    "start_date": "2027-07-01",
+    "end_date": "2027-07-08",
+    "guests": 4,
+    "start_address": null,
+    "start_geo": null,
+    "ended_notified": null,
+    "created_at": "2026-12-31 13:17:55",
+    "window_start": null,
+    "window_end": null,
+    "window_skip": null
+   }
+  ],
+  "chat_groups": [
+   {
+    "id": 1,
+    "group_id": "Z3JvdXAtYQ",
+    "created_at": "2026-12-31 13:17:55"
+   }
+  ],
+  "contacts": [
+   {
+    "id": 1,
+    "number": "+491700000001",
+    "created_at": "2026-12-31 13:17:55"
+   },
+   {
+    "id": 2,
+    "number": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "created_at": "2026-12-31 13:17:55"
+   }
+  ]
+ },
+ "counts": {
+  "listing_changes": 3,
+  "chat_admins": 1,
+  "chat_settings": 1,
+  "command_usage": 1,
+  "custom_hosts": 1,
+  "listing_fact": 2,
+  "listing_page": 2,
+  "listings": 2,
+  "pending_add_trips": 1,
+  "pending_listing_adds": 1,
+  "pending_plan": 1,
+  "pending_trip_delete": 1,
+  "pending_trip_question": 1,
+  "requirement_page_answer": 2,
+  "trip_check_state": 2,
+  "trip_listings": 2,
+  "trip_requirement": 1,
+  "trip_requirement_result": 2,
+  "trips": 1,
+  "chat_groups": 1,
+  "contacts": 2
+ },
+ "digest": "68232382afce98ea799f49c778fdd642967e580636528580a5b7bf0a66e16136"
+}

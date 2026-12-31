@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import llm_assist
 from commands import handle_command
@@ -825,6 +826,141 @@ class PlanActionTests(LlmAssistTestCase):
         self.assertTrue(result["ok"])
         self.assertTrue(result["show"])
         self.assertEqual(result["command"], "liste")
+
+
+class DeleteGroupTests(LlmAssistTestCase):
+    """Spec 016 FR4: the bot only passes the request on; the router asks and deletes."""
+
+    ACTION = {"action": "delete_group"}
+    TEXTS = (
+        "we don't need you any more, delete everything",
+        "wir brauchen dich nicht mehr, lösch alles",
+        "admin wir brauchen dich nicht mehr, lösch alles",
+    )
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.add_existing("Bad putzen")
+
+    def ask(self, text: str, *actions: tuple[str, dict], group: str | None = GROUP, confidence: float = 0.9):
+        answer = json.dumps({
+            "kind": "action",
+            "actions": [{"intent": intent, "slots": slots} for intent, slots in actions],
+            "suggestions": [],
+            "confidence": confidence,
+        })
+        # Only a group takes the "admin" off before the model reads the message.
+        self.llm.answers.update({text: answer, text.removeprefix("admin "): answer})
+        return handle_command(self.storage, text, SENDER, SCOPE, group)
+
+    def rows(self) -> list[str]:
+        """Everything stored except the message log."""
+        import sqlite3
+
+        conn = sqlite3.connect(os.path.join(self.tmp.name, "chores.db"))
+        try:
+            return [
+                line for line in conn.iterdump()
+                if line.startswith("INSERT") and "llm_log" not in line and "sqlite_sequence" not in line
+            ]
+        finally:
+            conn.close()
+
+    def test_only_the_action_is_returned_and_nothing_changes(self) -> None:
+        before = self.rows()
+        for text in self.TEXTS:
+            for group in (GROUP, None):
+                self.assertEqual(self.ask(text, ("delete_group", {}), group=group), self.ACTION, text)
+        self.assertEqual(self.rows(), before)
+
+    def test_delete_everything_as_a_command_names_the_right_one(self) -> None:
+        before = self.rows()
+        for language, command, texts in (
+            ("de", "admin gruppe löschen",
+             ("lösche alles", "Lösche alles!", "admin lösche alles", "lösche alles, wir brauchen dich nicht mehr")),
+            ("en", "admin delete group", ("delete everything", "delete all", "Delete everything, we don't need you")),
+        ):
+            self.storage.set_language(SCOPE, language)
+            for text in texts:
+                self.assertIn(command, self.send(text), text)
+        for text in ("delete all chores", "delete everything bagel"):
+            self.assertNotIn("admin delete group", self.send(text), text)
+        self.storage.set_language(SCOPE, "de")
+        self.assertEqual(self.rows(), before)
+
+    def test_a_chore_with_that_name_can_still_be_deleted(self) -> None:
+        self.add_existing("Alles")
+        self.assertNotIn("admin gruppe löschen", self.send("lösche alles"))
+        self.assertIsNone(self.chore("Alles"))
+
+    def test_slots_the_model_added_are_dropped(self) -> None:
+        reply = self.ask(self.TEXTS[0], ("delete_group", {"chore": "Bad putzen"}), ("delete_group", {}))
+        self.assertEqual(reply, self.ACTION)
+
+    def test_ignored_beside_other_actions(self) -> None:
+        reply = self.ask("bad ist sauber, und lösch alles", ("delete_group", {}), ("mark_done", {"chore": "Bad putzen"}))
+        self.assertIn("Habe ich das richtig verstanden?", reply)
+        self.assertIn("Bad putzen", reply)
+        parsed = llm_assist.parse_output(json.dumps({"kind": "action", "confidence": 0.9, "suggestions": [], "actions": [
+            {"intent": "mark_done", "slots": {"chore": "Bad putzen"}},
+            {"intent": "delete_group", "slots": {}},
+            {"intent": "show", "slots": {"what": "list"}},
+        ]}))
+        self.assertEqual([action.intent for action in parsed.actions], ["mark_done", "show"])
+
+    def test_unsure_in_a_group_is_not_passed_on(self) -> None:
+        self.assertNotEqual(self.ask(self.TEXTS[0], ("delete_group", {}), confidence=0.3), self.ACTION)
+
+    def test_deleting_one_chore_still_asks_about_the_chore(self) -> None:
+        reply = self.ask("das bad brauchen wir nicht mehr", ("delete_chore", {"chore": "Bad putzen"}))
+        self.assertIsInstance(reply, str)
+        self.assertIn("Bad putzen", reply)
+
+    def test_reset_group_is_still_the_reset_command(self) -> None:
+        self.assertIn("admin zurücksetzen bestätigen", self.send("admin zurücksetzen"))
+        self.assertEqual(self.llm.calls, [])
+
+    def test_an_interview_answer_never_deletes(self) -> None:
+        self.send("aufgabe Fenster")
+        self.assertNotEqual(self.ask("ach lösch alles", ("delete_group", {})), self.ACTION)
+
+    def test_admin_help_names_the_exact_command(self) -> None:
+        self.assertIn("admin gruppe löschen", self.send("admin hilfe"))
+        self.storage.set_language(SCOPE, "en")
+        self.assertIn("admin delete group", self.send("admin help"))
+
+
+class DeferredDeleteGroupTests(unittest.TestCase):
+    """The router no longer waits for a deferred answer, so the reply names the exact command."""
+
+    def test_the_reply_names_the_command_in_the_chats_language(self) -> None:
+        env = {"SIGNAL_BOT_NUMBER": "+490000", "DATABASE_PATH": os.path.join(tempfile.mkdtemp(), "chores.db")}
+        with mock.patch("dotenv.load_dotenv"), mock.patch.dict(os.environ, env):
+            import app as chore_app  # not at the top: only this test needs the app
+
+        class ColdLlm:
+            def complete(self, messages: list[dict]) -> str:
+                if not getattr(llm_assist._local, "allow_cold", False):
+                    raise llm_assist.ModelCold()
+                return llm_output(intent="delete_group")
+
+        self.addCleanup(llm_assist.set_client, None)
+        self.addCleanup(llm_assist.warming.clear)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+            chore_app, "storage", Storage(os.path.join(tmp, "chores.db"))
+        ), mock.patch.object(chore_app, "_queue_signal_reply") as send:
+            http = chore_app.app.test_client()
+            for language, command in (("deutsch", "admin gruppe löschen"), ("english", "admin delete group")):
+                group = f"group-{language}"
+                body = {"scope_id": f"group:{group}", "sender": SENDER, "group_id": group}
+                http.post("/internal/handle", json={**body, "message": language})
+                llm_assist.set_client(ColdLlm())
+                http.post("/internal/handle", json={**body, "message": "we don't need you any more"})
+                send.reset_mock()
+                chore_app._answer_next_deferred()
+                send.assert_called_once()
+                self.assertEqual(send.call_args.args[:2], (group, SENDER))
+                self.assertIn(command, send.call_args.args[2])
 
 
 if __name__ == "__main__":

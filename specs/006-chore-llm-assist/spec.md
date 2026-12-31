@@ -33,7 +33,7 @@ yes, no, or which ones to leave out.
   names of existing chores and the display names of the chat's members.
 - **FR4** — Intents: add_chore, add_once, mark_done, undo_done, edit_chore,
   delete_chore, rename_chore, set_name, vacation, show (list, list extended,
-  history, my stats, group stats, help, vacation status).
+  history, my stats, group stats, help, vacation status), delete_group.
 - **FR5** — Every slot is parsed by the bot's own parsers (schedule, time, chore
   name against the existing list). An unknown chore leads to "which chore do
   you mean?" with examples. A `mark_done` can carry a `member` slot ("Katrin
@@ -126,6 +126,15 @@ yes, no, or which ones to leave out.
   the named member. Counts from 2 to 20 are taken; anything else counts once.
   A one-time task is gone after its first completion, so it counts once.
   `undo done` takes back one completion at a time.
+- **FR18** — *(built 2026-12-31, spec 016)* Deleting the whole chat. A message
+  that asks the bot to go for good and delete everything (`delete_group`)
+  changes nothing here: the bot passes `{"action": "delete_group"}` to the
+  router, which checks the admin rule and asks for confirmation. Next to other
+  actions in the same message it is ignored, also in a list (FR11). When the
+  model was cold, the router no longer waits, so the bot answers with the exact
+  command `admin delete group` / `admin gruppe löschen` instead. It gives the
+  same answer to "delete everything" / "lösche alles" typed as a command, unless
+  a chore has that name.
 
 ## Non-functional requirements
 
@@ -200,6 +209,9 @@ yes, no, or which ones to leave out.
   spülmaschine ausgeräumt" as `mark_done` with `times` "4" and `ja` is sent,
   then 4 completions are saved and the reply starts with "4× ✅". With
   `times` "500" the confirmation shows no count and one completion is saved.
+- **FR18** — When an admin writes "wir brauchen dich nicht mehr, lösch alles",
+  then the router's confirmation question appears and nothing is deleted. "lösch
+  die Küche" still deletes only that chore.
 
 ## Open questions
 

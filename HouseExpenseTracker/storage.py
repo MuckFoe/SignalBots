@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
@@ -9,6 +10,7 @@ from balances import simplify_debts
 from display_names import default_display_name, is_opaque_sender, is_valid_display_name
 from money import split_equal, split_with_multipliers
 from dialogue_utils import STALE_STEP, dialogue_ttl_minutes, is_dialogue_stale
+import scope_backup
 import scope_migration
 
 _IN_SCOPE = "scope_id = ?"
@@ -28,6 +30,25 @@ MIGRATION = scope_migration.MigrationSpec(
         ("expense_splits", "member_sender", "expense_id IN (SELECT id FROM expenses WHERE scope_id = ?)"),
     ),
     member_query="SELECT sender, display_name FROM members WHERE scope_id = ? ORDER BY display_name",
+)
+
+
+def _drop_orphaned_splits(conn: sqlite3.Connection, scope_id: str) -> None:
+    # delete_expense leaves the splits behind. They hold member ids, but no
+    # longer say which chat they came from, so they go with the next deletion.
+    conn.execute("DELETE FROM expense_splits WHERE expense_id NOT IN (SELECT id FROM expenses)")
+
+
+BACKUP = scope_backup.BackupSpec(
+    version=1,
+    migration=MIGRATION,
+    children=(("expense_splits", "expense_id IN (SELECT id FROM expenses WHERE scope_id = ?)"),),
+    summary=(
+        ("members", "members", "Mitglieder"),
+        ("expenses", "expenses", "Ausgaben"),
+        ("settlements", "settlements", "Rückzahlungen"),
+    ),
+    cleanup=_drop_orphaned_splits,
 )
 
 
@@ -55,6 +76,31 @@ class Storage:
         with self._connect() as conn:
             scope_migration.merge_member(conn, MIGRATION, scope_id, old_sender, new_sender)
             conn.commit()
+
+    def backup_count(self, scope_id: str, group_id: str | None) -> dict[str, int]:
+        with self._connect() as conn:
+            return scope_backup.count(conn, BACKUP, scope_id, group_id)
+
+    def backup_export(self, scope_id: str, group_id: str | None) -> dict:
+        with self._connect() as conn:
+            return scope_backup.export(conn, BACKUP, scope_id, group_id)
+
+    def backup_delete(self, scope_id: str, group_id: str | None, digest: str | None) -> None:
+        with self._connect() as conn:
+            scope_backup.delete(conn, BACKUP, scope_id, group_id, digest)
+            conn.commit()
+
+    def backup_import(
+        self, part: dict, from_scope: str, to_scope: str, to_group_id: str | None, now: datetime, dry_run: bool = False
+    ) -> dict:
+        with self._connect() as conn:
+            counts = scope_backup.load(conn, BACKUP, part, from_scope, to_scope, to_group_id, now)
+            members = scope_migration.list_members(conn, MIGRATION, to_scope)
+            if dry_run:
+                conn.rollback()
+            else:
+                conn.commit()
+        return {"counts": counts, "members": members}
 
     def _init_db(self) -> None:
         with self._connect() as conn:

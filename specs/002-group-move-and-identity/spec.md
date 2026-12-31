@@ -55,6 +55,14 @@ and the id can change from one message to the next.
 - **FR11** — A rental group's move also carries its trips (spec 013): the trips,
   which listings are in them and the per-trip check state are re-keyed to the
   new scope. Open which-trip and delete questions are dropped.
+- **FR12** — When a deleted group is restored from its backup into another group
+  (spec 016), its members get their identity back as after a move. Members known
+  by the same phone number are matched automatically (FR8), the others see the
+  prompt of FR5 and use `ich bin <Name>` / `i am <name>` (FR6). Who had matched
+  a name before the deletion has to do so again if the id is now another one. A
+  restore into the same group only keeps prompts that were already open, one
+  into a direct chat asks nobody. A target
+  group that had moved away gets replies again.
 
 ## Acceptance criteria
 
@@ -82,8 +90,10 @@ and the id can change from one message to the next.
   shows the same facts and group notes as in the old one.
 - **FR11** — After a move, "trips" in the new group lists the same trips with
   the same houses, and a pending "delete trip?" question is gone.
+- **FR12** — A Signal group with the member Anna is deleted and restored into a
+  new WhatsApp group. `ich bin Anna` there gives her old history to the sender.
 
 ## Open questions
 
-None found in the code. Not tested end to end: only `HouseBotRouter/test_identity.py`
-and the bots' `test_scope_migration.py` cover pieces of it.
+None found in the code. Not tested end to end: only `HouseBotRouter/test_identity.py`,
+`HouseBotRouter/test_restore_jobs.py` (FR12) and the bots' `test_scope_migration.py` cover pieces of it.

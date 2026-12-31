@@ -14,12 +14,15 @@ from schedule_utils import (
     next_due_at,
     normalize_timezone_name,
     parse_db_datetime,
+    reminder_time_applies,
     schedule_from_storage,
     schedule_to_minutes,
     schedule_to_storage,
+    to_utc_naive,
 )
 from display_names import default_display_name, is_opaque_sender, is_valid_display_name
 from dialogue_utils import STALE_STEP, dialogue_ttl_minutes, is_dialogue_stale
+import scope_backup
 import scope_migration
 
 _IN_SCOPE = "scope_id = ?"
@@ -62,6 +65,223 @@ MIGRATION = scope_migration.MigrationSpec(
     scoped_state_keys=("last_auth_reminder_at",),
 )
 
+AUTH_REMINDER_INTERVAL_DAYS = 25
+
+
+def _db_time(value: datetime) -> str:
+    return value.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _timezone(conn: sqlite3.Connection, scope_id: str) -> str:
+    row = conn.execute("SELECT timezone FROM chat_settings WHERE scope_id = ?", (scope_id,)).fetchone()
+    if row is None or not row["timezone"]:
+        return DEFAULT_TIMEZONE
+    return normalize_timezone_name(row["timezone"]) or DEFAULT_TIMEZONE
+
+
+def _active_vacation_pause_seconds(conn: sqlite3.Connection, scope_id: str, now: datetime) -> int:
+    rows = conn.execute(
+        """
+        SELECT starts_at, ends_at
+        FROM member_vacations
+        WHERE scope_id = ?
+          AND status IN ('prep', 'active')
+          AND datetime(ends_at) > ?
+        """,
+        (scope_id, _db_time(now)),
+    ).fetchall()
+    total = 0
+    for row in rows:
+        start = parse_db_datetime(row["starts_at"])
+        end = parse_db_datetime(row["ends_at"])
+        if end > start:
+            total += int((end - start).total_seconds())
+    return total
+
+
+def _last_occurrence(
+    first: datetime, schedule: dict, reminder_at_minutes: int | None, tz_name: str, until: datetime
+) -> datetime:
+    """The latest time of the series that starts at `first` and is not after `until`."""
+    current = first
+    if not reminder_time_applies(schedule):  # minutes or hours: too many steps to walk one by one
+        step = timedelta(minutes=schedule_to_minutes(schedule))
+        if step and until > current:
+            current += (until - current) // step * step
+    while True:
+        following = next_due_at(current, schedule, reminder_at_minutes, tz_name=tz_name)
+        if following > until or following <= current:
+            return current
+        current = following
+
+
+def _unsent_reminders(
+    conn: sqlite3.Connection, now: datetime, only_scope: str | None = None
+) -> list[tuple[sqlite3.Row, datetime]]:
+    """Chores with a reminder to send, each with the latest time it should have been sent."""
+    rows = conn.execute(
+        """
+        SELECT c.id, c.scope_id, c.name, c.reminder_interval_minutes, c.reminder_schedule,
+               c.requires_confirmation, c.repeat_reminder_minutes, c.repeat_reminder_schedule,
+               c.created_at, c.last_reminded_at, c.reminder_at_minutes, c.vacation_delay_seconds,
+               c.skipped_at,
+               (SELECT MAX(l.done_at) FROM chore_logs l WHERE l.chore_id = c.id) AS last_done_at
+        FROM chores c
+        WHERE (c.reminder_interval_minutes > 0 OR c.reminder_schedule != '')
+          AND c.reminder_schedule != 'none'
+          AND (? IS NULL OR c.scope_id = ?)
+        """,
+        (only_scope, only_scope),
+    ).fetchall()
+    unsent = []
+    scopes: dict[str, tuple[int, str]] = {}
+    for row in rows:
+        schedule = schedule_from_storage(row["reminder_schedule"], row["reminder_interval_minutes"])
+        if schedule is None:
+            continue
+        scope_id = row["scope_id"]
+        if scope_id not in scopes:
+            scopes[scope_id] = (_active_vacation_pause_seconds(conn, scope_id, now), _timezone(conn, scope_id))
+        active_pause, tz_name = scopes[scope_id]
+        base_timestamp = row["last_done_at"] or row["created_at"]
+        if row["skipped_at"] and row["skipped_at"] > base_timestamp:
+            base_timestamp = row["skipped_at"]
+        base_time = parse_db_datetime(base_timestamp) + timedelta(
+            seconds=row["vacation_delay_seconds"] + active_pause
+        )
+        # "once today" can lie before the chore was added.
+        due_at = max(next_due_at(base_time, schedule, row["reminder_at_minutes"], tz_name=tz_name), base_time)
+        if due_at > now:
+            continue
+
+        # What follows the first reminder: the repeat interval, or the chore's own schedule.
+        if row["requires_confirmation"] == 1 or is_one_shot_schedule(schedule):
+            series = schedule_from_storage(row["repeat_reminder_schedule"], row["repeat_reminder_minutes"])
+            series_at = None
+        else:
+            series, series_at = schedule, row["reminder_at_minutes"]
+        reminded_at = parse_db_datetime(row["last_reminded_at"]) if row["last_reminded_at"] else None
+        if reminded_at is not None and reminded_at >= base_time:
+            if series is None:
+                continue
+            if series is not schedule or not reminder_time_applies(schedule):
+                due_at = next_due_at(reminded_at, series, tz_name=tz_name)
+            else:
+                counted_from = reminded_at
+                if reminded_at >= due_at:
+                    # Counted from when it was due: quiet hours may have held it back until the next day.
+                    # Further apart, a vacation has moved the due dates since, and that is no reason to remind.
+                    occurrence = _last_occurrence(due_at, series, series_at, tz_name, reminded_at)
+                    if reminded_at - occurrence < timedelta(hours=20):
+                        counted_from = occurrence
+                due_at = max(due_at, next_due_at(counted_from, series, series_at, tz_name=tz_name))
+            if due_at > now:
+                continue
+        latest = due_at if series is None else _last_occurrence(due_at, series, series_at, tz_name, now)
+        unsent.append((row, latest))
+    return unsent
+
+
+def _apply_vacation_transitions(
+    conn: sqlite3.Connection, now: datetime, only_scope: str | None = None
+) -> list[dict]:
+    """Start and end the vacations whose time has come. Returns what there is to announce."""
+    events: list[dict] = []
+    timestamp = _db_time(now)
+    scheduled_rows = conn.execute(
+        """
+        SELECT id, scope_id, sender, starts_at, ends_at
+        FROM member_vacations
+        WHERE status = 'scheduled' AND datetime(starts_at) <= ? AND (? IS NULL OR scope_id = ?)
+        """,
+        (timestamp, only_scope, only_scope),
+    ).fetchall()
+    for row in scheduled_rows:
+        prep_count = conn.execute(
+            "SELECT COUNT(*) AS count FROM vacation_chores WHERE scope_id = ?",
+            (row["scope_id"],),
+        ).fetchone()["count"]
+        new_status = "prep" if prep_count > 0 else "active"
+        conn.execute("UPDATE member_vacations SET status = ? WHERE id = ?", (new_status, row["id"]))
+        events.append(
+            {
+                "type": "started",
+                "scope_id": row["scope_id"],
+                "sender": row["sender"],
+                "vacation_id": row["id"],
+                "status": new_status,
+                "ends_at": row["ends_at"],
+            }
+        )
+
+    ended_rows = conn.execute(
+        """
+        SELECT id, scope_id, sender, starts_at, ends_at
+        FROM member_vacations
+        WHERE status IN ('prep', 'active') AND datetime(ends_at) <= ? AND (? IS NULL OR scope_id = ?)
+        """,
+        (timestamp, only_scope, only_scope),
+    ).fetchall()
+    for row in ended_rows:
+        start = parse_db_datetime(row["starts_at"])
+        end = parse_db_datetime(row["ends_at"])
+        if end > start:
+            conn.execute(
+                "UPDATE chores SET vacation_delay_seconds = vacation_delay_seconds + ? WHERE scope_id = ?",
+                (int((end - start).total_seconds()), row["scope_id"]),
+            )
+        conn.execute(
+            "UPDATE member_vacations SET status = 'completed', ended_at = ? WHERE id = ?",
+            (timestamp, row["id"]),
+        )
+        events.append(
+            {
+                "type": "ended",
+                "scope_id": row["scope_id"],
+                "sender": row["sender"],
+                "vacation_id": row["id"],
+            }
+        )
+    return events
+
+
+def _skip_missed_reminders(conn: sqlite3.Connection, scope_id: str, now: datetime) -> None:
+    """After a restore: move past everything that fell into the time the chat was deleted.
+
+    Nothing is marked as done, so an overdue chore still shows as overdue. Runs
+    inside the import's transaction, also for a dry run, and must not commit.
+    """
+    now = to_utc_naive(now)
+    # First, because an ended vacation moves the chores' due dates.
+    _apply_vacation_transitions(conn, now, scope_id)
+    for row, latest in _unsent_reminders(conn, now, scope_id):
+        conn.execute("UPDATE chores SET last_reminded_at = ? WHERE id = ?", (_db_time(latest), row["id"]))
+    conn.execute(
+        "UPDATE bot_state SET value = ?, updated_at = ? WHERE key = ? AND datetime(value) <= ?",
+        (
+            _db_time(now), _db_time(now), f"last_auth_reminder_at:{scope_id}",
+            _db_time(now - timedelta(days=AUTH_REMINDER_INTERVAL_DAYS)),
+        ),
+    )
+
+
+# No cleanup is needed: vacations only disappear in reset_scope, together with
+# their preparations. Ended and cancelled ones keep their row.
+BACKUP = scope_backup.BackupSpec(
+    version=1,
+    migration=MIGRATION,
+    children=(("vacation_prep_done", "vacation_id IN (SELECT id FROM member_vacations WHERE scope_id = ?)"),),
+    skip_on_import=("reset_requests",),
+    summary=(
+        ("member_names", "members", "Mitglieder"),
+        ("chores", "chores", "Aufgaben"),
+        ("chore_logs", "completions", "Erledigungen"),
+        ("member_vacations", "vacations", "Urlaube"),
+        ("llm_log", "stored messages", "gespeicherte Nachrichten"),
+    ),
+    after_import=_skip_missed_reminders,
+)
+
 
 class Storage:
     def __init__(self, db_path: str) -> None:
@@ -87,6 +307,31 @@ class Storage:
         with self._connect() as conn:
             scope_migration.merge_member(conn, MIGRATION, scope_id, old_sender, new_sender)
             conn.commit()
+
+    def backup_count(self, scope_id: str, group_id: str | None) -> dict[str, int]:
+        with self._connect() as conn:
+            return scope_backup.count(conn, BACKUP, scope_id, group_id)
+
+    def backup_export(self, scope_id: str, group_id: str | None) -> dict:
+        with self._connect() as conn:
+            return scope_backup.export(conn, BACKUP, scope_id, group_id)
+
+    def backup_delete(self, scope_id: str, group_id: str | None, digest: str | None) -> None:
+        with self._connect() as conn:
+            scope_backup.delete(conn, BACKUP, scope_id, group_id, digest)
+            conn.commit()
+
+    def backup_import(
+        self, part: dict, from_scope: str, to_scope: str, to_group_id: str | None, now: datetime, dry_run: bool = False
+    ) -> dict:
+        with self._connect() as conn:
+            counts = scope_backup.load(conn, BACKUP, part, from_scope, to_scope, to_group_id, now)
+            members = scope_migration.list_members(conn, MIGRATION, to_scope)
+            if dry_run:
+                conn.rollback()
+            else:
+                conn.commit()
+        return {"counts": counts, "members": members}
 
     def _init_db(self) -> None:
         with self._connect() as conn:
@@ -943,13 +1188,7 @@ class Storage:
 
     def get_timezone(self, scope_id: str) -> str:
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT timezone FROM chat_settings WHERE scope_id = ?",
-                (scope_id,),
-            ).fetchone()
-        if row is None or not row["timezone"]:
-            return DEFAULT_TIMEZONE
-        return normalize_timezone_name(row["timezone"]) or DEFAULT_TIMEZONE
+            return _timezone(conn, scope_id)
 
     def set_timezone(self, scope_id: str, timezone_name: str) -> bool:
         normalized = normalize_timezone_name(timezone_name)
@@ -1840,27 +2079,6 @@ class Storage:
             "recent_actions": [dict(row) for row in recent_action_rows],
         }
 
-    def active_vacation_pause_seconds(self, scope_id: str) -> int:
-        with self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT starts_at, ends_at
-                FROM member_vacations
-                WHERE scope_id = ?
-                  AND status IN ('prep', 'active')
-                  AND datetime(ends_at) > datetime('now')
-                """,
-                (scope_id,),
-            ).fetchall()
-        total = 0
-        for row in rows:
-            start = parse_db_datetime(row["starts_at"])
-            end = parse_db_datetime(row["ends_at"])
-            if start is None or end is None or end <= start:
-                continue
-            total += int((end - start).total_seconds())
-        return total
-
     def apply_vacation_schedule_shift(self, scope_id: str, starts_at: str, ends_at: str) -> None:
         start = parse_db_datetime(starts_at)
         end = parse_db_datetime(ends_at)
@@ -1880,60 +2098,7 @@ class Storage:
 
     def due_reminders(self) -> List[sqlite3.Row]:
         with self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT c.id, c.scope_id, c.name, c.reminder_interval_minutes, c.reminder_schedule,
-                       c.requires_confirmation, c.repeat_reminder_minutes, c.repeat_reminder_schedule,
-                       c.created_at, c.last_reminded_at, c.reminder_at_minutes, c.vacation_delay_seconds,
-                       c.skipped_at,
-                       (SELECT MAX(l.done_at) FROM chore_logs l WHERE l.chore_id = c.id) AS last_done_at
-                FROM chores c
-                WHERE (c.reminder_interval_minutes > 0 OR c.reminder_schedule != '')
-                  AND c.reminder_schedule != 'none'
-                """
-            ).fetchall()
-        due = []
-        now = datetime.utcnow()
-        active_pause_cache: dict[str, int] = {}
-        timezone_cache: dict[str, str] = {}
-        for row in rows:
-            schedule = schedule_from_storage(row["reminder_schedule"], row["reminder_interval_minutes"])
-            if schedule is None:
-                continue
-            scope_id = row["scope_id"]
-            if scope_id not in active_pause_cache:
-                active_pause_cache[scope_id] = self.active_vacation_pause_seconds(scope_id)
-            if scope_id not in timezone_cache:
-                timezone_cache[scope_id] = self.get_timezone(scope_id)
-            pause_seconds = row["vacation_delay_seconds"] + active_pause_cache[scope_id]
-            requires_confirmation = row["requires_confirmation"] == 1
-            base_timestamp = row["last_done_at"] or row["created_at"]
-            if row["skipped_at"] and row["skipped_at"] > base_timestamp:
-                base_timestamp = row["skipped_at"]
-            base_time = parse_db_datetime(base_timestamp)
-            if pause_seconds > 0:
-                base_time = base_time + timedelta(seconds=pause_seconds)
-            reminder_at_minutes = row["reminder_at_minutes"]
-            tz_name = timezone_cache[scope_id]
-            next_due = next_due_at(base_time, schedule, reminder_at_minutes, tz_name=tz_name)
-            if next_due > now:
-                continue
-            if row["last_reminded_at"]:
-                last_reminded_at = parse_db_datetime(row["last_reminded_at"])
-                if last_reminded_at >= base_time:
-                    if requires_confirmation or is_one_shot_schedule(schedule):
-                        throttle_schedule = schedule_from_storage(
-                            row["repeat_reminder_schedule"],
-                            row["repeat_reminder_minutes"],
-                        )
-                    else:
-                        throttle_schedule = schedule
-                    if throttle_schedule is None or next_due_at(
-                        last_reminded_at, throttle_schedule, tz_name=tz_name
-                    ) > now:
-                        continue
-            due.append(row)
-        return due
+            return [row for row, _ in _unsent_reminders(conn, datetime.utcnow())]
 
     def mark_reminder_sent(self, chore_id: int) -> None:
         with self._connect() as conn:
@@ -1943,7 +2108,7 @@ class Storage:
             )
             conn.commit()
 
-    def auth_reminder_due(self, scope_id: str, interval_days: int = 25) -> bool:
+    def auth_reminder_due(self, scope_id: str, interval_days: int = AUTH_REMINDER_INTERVAL_DAYS) -> bool:
         if not self.get_auth_reminder_enabled(scope_id):
             return False
         state_key = f"last_auth_reminder_at:{scope_id}"
@@ -2273,72 +2438,8 @@ class Storage:
         return True
 
     def process_vacation_transitions(self) -> List[dict]:
-        events: List[dict] = []
         with self._connect() as conn:
-            scheduled_rows = conn.execute(
-                """
-                SELECT id, scope_id, sender, starts_at, ends_at
-                FROM member_vacations
-                WHERE status = 'scheduled' AND datetime(starts_at) <= datetime('now')
-                """
-            ).fetchall()
-            for row in scheduled_rows:
-                prep_count = conn.execute(
-                    "SELECT COUNT(*) AS count FROM vacation_chores WHERE scope_id = ?",
-                    (row["scope_id"],),
-                ).fetchone()["count"]
-                new_status = "prep" if prep_count > 0 else "active"
-                conn.execute(
-                    "UPDATE member_vacations SET status = ? WHERE id = ?",
-                    (new_status, row["id"]),
-                )
-                events.append(
-                    {
-                        "type": "started",
-                        "scope_id": row["scope_id"],
-                        "sender": row["sender"],
-                        "vacation_id": row["id"],
-                        "status": new_status,
-                        "ends_at": row["ends_at"],
-                    }
-                )
-
-            ended_rows = conn.execute(
-                """
-                SELECT id, scope_id, sender, starts_at, ends_at
-                FROM member_vacations
-                WHERE status IN ('prep', 'active') AND datetime(ends_at) <= datetime('now')
-                """
-            ).fetchall()
-            for row in ended_rows:
-                start = parse_db_datetime(row["starts_at"])
-                end = parse_db_datetime(row["ends_at"])
-                if start is not None and end is not None and end > start:
-                    pause_seconds = int((end - start).total_seconds())
-                    conn.execute(
-                        """
-                        UPDATE chores
-                        SET vacation_delay_seconds = vacation_delay_seconds + ?
-                        WHERE scope_id = ?
-                        """,
-                        (pause_seconds, row["scope_id"]),
-                    )
-                conn.execute(
-                    """
-                    UPDATE member_vacations
-                    SET status = 'completed', ended_at = datetime('now')
-                    WHERE id = ?
-                    """,
-                    (row["id"],),
-                )
-                events.append(
-                    {
-                        "type": "ended",
-                        "scope_id": row["scope_id"],
-                        "sender": row["sender"],
-                        "vacation_id": row["id"],
-                    }
-                )
+            events = _apply_vacation_transitions(conn, datetime.utcnow())
             conn.commit()
         return events
 

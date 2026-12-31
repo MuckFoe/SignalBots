@@ -123,7 +123,8 @@ TEXT = {
             "- 🔕 admin quiet hours 00:00-08:00\n"
             "- 🔗 admin auth reminder on/off\n"
             "- 🔑 admin add <name> · admin remove <name> · admin list\n"
-            "- 🗑️ admin reset group"
+            "- 🗑️ admin reset group\n"
+            "- 🗑️ admin delete group"
         ),
         "admin_only": "In groups, put admin in front of this command, e.g.: admin language de",
         "admin_status": "Group status: {chore_count} chore(s), language: {chat_language}.",
@@ -484,6 +485,7 @@ TEXT = {
         "llm_command_tip": "Tip: next time just type: {command}",
         "llm_command_tip_many": "Tip: next time just type: {commands}",
         "llm_batch_failed_line": "❌ {n}. {reason}",
+        "delete_group_command": "🗑️ Should I delete everything stored for this chat and leave? Then please send: admin delete group\nI ask once more before anything is deleted.",
         "llm_warming": "⏳ The AI is starting up (cold start). Your answer follows in about half a minute.",
         "llm_suggestions_header": "🤔 I didn't quite get that. Did you mean:",
         "llm_which_chore": "🤔 Which chore do you mean? For example:",
@@ -578,7 +580,8 @@ TEXT = {
             "- 🔕 admin ruhezeit 00:00-08:00\n"
             "- 🔗 admin signal erinnerung an/aus\n"
             "- 🔑 admin hinzufügen <Name> · admin entfernen <Name> · admin liste\n"
-            "- 🗑️ admin zurücksetzen"
+            "- 🗑️ admin zurücksetzen\n"
+            "- 🗑️ admin gruppe löschen"
         ),
         "admin_only": "In Gruppen bitte admin vor diesen Befehl schreiben, z.B.: admin sprache englisch",
         "admin_status": "Gruppenstatus: {chore_count} Aufgabe(n), Sprache: {chat_language}.",
@@ -940,6 +943,7 @@ TEXT = {
         "llm_command_tip": "Tipp: nächstes Mal einfach: {command}",
         "llm_command_tip_many": "Tipp: nächstes Mal einfach: {commands}",
         "llm_batch_failed_line": "❌ {n}. {reason}",
+        "delete_group_command": "🗑️ Soll ich alles löschen, was für diesen Chat gespeichert ist, und gehen? Dann schick bitte: admin gruppe löschen\nIch frage noch einmal nach, bevor etwas gelöscht wird.",
         "llm_warming": "⏳ Die KI startet gerade (Kaltstart). Deine Antwort kommt in etwa einer halben Minute.",
         "llm_suggestions_header": "🤔 Das habe ich nicht ganz verstanden. Meintest du vielleicht:",
         "llm_which_chore": "🤔 Welche Aufgabe meinst du? Zum Beispiel:",
@@ -4062,6 +4066,9 @@ def _llm_fallback(
     if interpretation.kind == "unclear":
         _llm_log(storage, scope_id, sender, text, raw, "unclear", latency_ms)
         return _llm_suggestions_reply(language, text, interpretation.suggestions)
+    if interpretation.intent == llm_assist.DELETE_GROUP:  # spec 016 FR4: the router asks for confirmation and deletes
+        _llm_log(storage, scope_id, sender, text, raw, llm_assist.DELETE_GROUP, latency_ms)
+        return {"action": "delete_group"}
     if len(interpretation.actions) > 1:
         reply, outcome = _llm_batch_start(storage, interpretation, sender, scope_id, group_id, language)
     else:
@@ -4880,6 +4887,9 @@ def handle_command(
         if storage.delete_chore(scope_id, chore_name):
             storage.log_action(scope_id, sender, "delete_chore", chore_name)
             return _text(language, "deleted", name=chore_name)
+        # "delete everything", also with a reason after a comma: probably the whole group (spec 016).
+        if chore_name.lower().split(",")[0].strip(" .!") in {"alles", "everything", "all"}:
+            return _text(language, "delete_group_command")
         return _text(language, "not_found", name=chore_name)
 
     payload = _strip_prefixed_value(

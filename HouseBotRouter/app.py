@@ -8,8 +8,12 @@ from typing import Any, Dict, Optional
 
 import requests
 from dotenv import load_dotenv
-from flask import Flask, jsonify, request
+from flask import Blueprint, Flask, jsonify, request
 
+from backup_files import BackupError, BackupFiles
+import group_data
+from group_data import GroupDataStore
+from group_data_jobs import GroupDataWorker, RestoreRefused
 from group_router import (
     PICKABLE_JOBS,
     GroupRouter,
@@ -26,6 +30,7 @@ import job_switch
 from job_switch import SwitchStore
 import migrations
 from migrations import MigrationStore
+from router_data import SCOPE_COLUMNS, RouterData
 from signal_client import SignalClient
 from whatsapp_client import WhatsAppClient, is_whatsapp_target
 
@@ -42,6 +47,8 @@ EXPENSE_BOT_URL = os.getenv("EXPENSE_BOT_URL", "http://expense-bot:5002").strip(
 WHATSAPP_API_URL = os.getenv("WHATSAPP_API_URL", "http://whatsapp-api:3000").strip()
 WHATSAPP_API_KEY = os.getenv("WHATSAPP_API_KEY", "").strip()
 DATABASE_PATH = os.getenv("DATABASE_PATH", "/data/router.db").strip()
+BACKUP_DIRECTORY = os.getenv("BACKUP_DIRECTORY", "/backups").strip()
+OPERATOR_NUMBER = os.getenv("RENTAL_OPERATOR_NUMBER", "").strip()
 INCOMING_MAX_AGE_SECONDS = int(os.getenv("INCOMING_MAX_AGE_SECONDS", "300").strip())
 
 if not SIGNAL_BOT_NUMBER:
@@ -53,9 +60,58 @@ switch_store = SwitchStore(DATABASE_PATH)
 signal = SignalClient(SIGNAL_API_URL, SIGNAL_BOT_NUMBER)
 whatsapp = WhatsAppClient(WHATSAPP_API_URL, WHATSAPP_API_KEY)
 identity = IdentityStore(DATABASE_PATH, whatsapp.phone_for_lid)
-outbound_messages: queue.Queue[Dict[str, str]] = queue.Queue()
+outbound_messages: queue.Queue[Dict[str, Any]] = queue.Queue()
 seen_messages: dict[str, float] = {}
 seen_messages_lock = threading.Lock()
+backup_files = BackupFiles(BACKUP_DIRECTORY)
+group_data_store = GroupDataStore(DATABASE_PATH)
+
+# A request that was running when its chat was deleted (spec 016) must not answer or leave rows
+# there afterwards. Kept in memory only: a restart ends those requests too.
+chat_lock = threading.RLock()
+deletions: dict[str, int] = {}  # chat -> how often its data was deleted
+deleted_chats: set[str] = set()  # deleted and not used again since
+# Held while a queued message is sent, so that the goodbye can wait for it.
+send_lock = threading.Lock()
+
+
+class ChatRows(RouterData):
+    """The router's rows of a chat; notes when they are deleted or restored."""
+
+    def delete(self, scope_id: str, digest: str | None = None) -> None:
+        with chat_lock:
+            super().delete(scope_id, digest)
+            deletions[scope_id] = deletions.get(scope_id, 0) + 1
+            deleted_chats.add(scope_id)
+
+    def load(
+        self,
+        part: dict,
+        old_scope: str,
+        new_scope: str,
+        members: list[dict],
+        language: str,
+        dry_run: bool = False,
+    ) -> dict[str, int]:
+        with chat_lock:
+            counts = super().load(part, old_scope, new_scope, members, language, dry_run)
+            if not dry_run:
+                deleted_chats.discard(new_scope)
+        return counts
+
+    def scopes(self) -> list[str]:
+        """Every chat the router has a row of."""
+        query = " UNION ".join(f"SELECT {column} FROM {table}" for table, column in SCOPE_COLUMNS.items())
+        with self._transaction() as conn:
+            return [row[0] for row in conn.execute(query)]
+
+
+chat_rows = ChatRows(DATABASE_PATH)
+
+
+def _is_closed(scope_id: str) -> bool:
+    """Being deleted or restored, or deleted and silent: the chat gets no answer."""
+    return group_data_store.job_for(scope_id) is not None or group_data_store.is_silenced(scope_id)
 
 
 def _queue_signal_reply(
@@ -64,12 +120,14 @@ def _queue_signal_reply(
     message: str,
     attachments: list[str] | None = None,
 ) -> None:
+    target_type, target = ("group", group_id) if group_id else ("dm", recipient)
     outbound_messages.put(
         {
-            "target_type": "group" if group_id else "dm",
-            "target": group_id or recipient,
+            "target_type": target_type,
+            "target": target,
             "message": message,
             "attachments": attachments or [],
+            "deletions": deletions.get(f"{target_type}:{target}", 0),
         }
     )
 
@@ -103,21 +161,36 @@ def _queue_signal_replies(
             _queue_signal_reply(group_id, recipient, message, message_attachments)
 
 
-def _run_signal_send_loop() -> None:
-    while True:
-        item = outbound_messages.get()
-        try:
-            attachments = item.get("attachments") or None
-            if is_whatsapp_target(item["target"]):
+def _send_next() -> None:
+    item = outbound_messages.get()
+    try:
+        scope_id = f"{item['target_type']}:{item['target']}"
+        attachments = item.get("attachments") or None
+        with send_lock:
+            if item["deletions"] != deletions.get(scope_id, 0) or _is_closed(scope_id):
+                app.logger.info("Dropped a message to a deleted chat")
+            elif is_whatsapp_target(item["target"]):
                 whatsapp.send_message(item["target"], item["message"], attachments)
             elif item["target_type"] == "group":
                 signal.send_group_message(item["target"], item["message"], attachments)
             else:
                 signal.send_message(item["target"], item["message"], attachments)
-        except Exception as exc:
-            app.logger.exception("Failed sending Signal reply: %s", exc)
-        finally:
-            outbound_messages.task_done()
+    except Exception as exc:
+        app.logger.exception("Failed sending Signal reply: %s", exc)
+    finally:
+        outbound_messages.task_done()
+
+
+def _run_signal_send_loop() -> None:
+    while True:
+        _send_next()
+
+
+def _drop_queued(target: str) -> None:
+    """Called before the goodbye. _send_next drops what still waits for a deleted chat, so
+    this only has to wait for a message that is being sent right now."""
+    with send_lock:
+        pass
 
 
 def _extract_message_payload(body: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -235,6 +308,21 @@ def _call_bot(job: str, path: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     return response.json()
 
 
+# Started with the send loop, at the end of this file.
+group_data_worker = GroupDataWorker(
+    store=group_data_store,
+    files=backup_files,
+    router_data=chat_rows,
+    bots=router.bot_urls,
+    call_bot=_call_bot,
+    active_job=router.resolve_job,
+    signal=signal,
+    whatsapp=whatsapp,
+    drop_queued=_drop_queued,
+    operator_number=OPERATOR_NUMBER,
+)
+
+
 def _handle_migration(scope_id: str, sender: str, text: str, group_id: str) -> Optional[str]:
     code = migrations.parse_code(text)
     if code is not None:
@@ -265,7 +353,7 @@ def _start_migration(scope_id: str, sender: str, group_id: str, target: str, tex
 
 def _complete_migration(scope_id: str, sender: str, group_id: str, code: str, text: str) -> str:
     row = migration_store.get_code(code)
-    if row is None:
+    if row is None or group_data_store.job_for(row["from_scope"]) is not None:
         return migrations.text(migrations.code_language(text), "invalid_code")
     language = row["language"]
     platform = migrations.PLATFORM_NAMES[row["target_platform"]]
@@ -375,6 +463,55 @@ def _continue_job_switch(pending, scope_id: str, sender: str, text: str, group_i
     return replies
 
 
+def _handle_deletion(scope_id: str, sender: str, text: str, group_id: Optional[str], job: str) -> Optional[str]:
+    """admin delete group and its answers (spec 016). None: an ordinary message for the bot;
+    "": handled, and the worker answers."""
+    if group_data.is_ask(text):
+        return _ask_deletion(scope_id, sender, text, group_id, job)
+    if group_data.is_confirm(text):
+        deletion = group_data_store.take_request(scope_id, sender)
+        if deletion is not None:
+            group_data_worker.start_deletion(scope_id, group_id, deletion["language"], "chat")
+            return ""
+        deletion = group_data_store.get_request(scope_id)
+        return group_data.text(deletion["language"], "not_requester") if deletion is not None else None
+    if group_data.is_cancel(text):
+        deletion = group_data_store.take_request(scope_id, sender)
+        return group_data.text(deletion["language"], "cancelled") if deletion is not None else None
+    return None
+
+
+def _ask_deletion(scope_id: str, sender: str, text: str, group_id: Optional[str], job: str) -> str:
+    language = group_data.ask_language(text)
+    summary: list[str] = []
+    try:
+        info = _call_bot(job, "/internal/scope", {"scope_id": scope_id, "sender": sender})
+        language = info.get("language") or language
+        if group_id and info.get("has_admins") and not info.get("is_admin"):
+            return group_data.text(language, "not_admin")
+        for bot in sorted(router.bot_urls, key=lambda name: name != job):
+            stored = _call_bot(
+                bot, "/internal/backup/count", {"scope_id": scope_id, "group_id": group_id, "language": language}
+            )
+            if stored["total"]:
+                summary.extend(stored["summary"])
+    except requests.RequestException:
+        # Without every bot the list would be incomplete, and the backup would fail anyway.
+        app.logger.exception("Could not read what is stored for %s", scope_id)
+        return group_data.text(language, "failed")
+    group_data_store.ask(scope_id, sender, language)
+    return group_data.question_text(language, summary, group_id is not None)
+
+
+def _clean_up_overtaken(scope_id: str, sender: str, deletions_before: int) -> None:
+    """At the end of a request: remove what it wrote after its chat was deleted."""
+    with chat_lock:
+        # In use again: the rows there belong to the new chat.
+        if deletions.get(scope_id, 0) != deletions_before and scope_id in deleted_chats:
+            chat_rows.delete(scope_id)
+            group_data_store.take_request(scope_id, sender)
+
+
 def _merge_aliases(job: str, scope_id: str, member: str) -> None:
     # Rows stored under another id of the same number (an older "@c.us", "@lid"
     # or Signal UUID) fold into the number once per scope.
@@ -431,6 +568,21 @@ def _process_incoming(payload: Optional[Dict[str, Any]]) -> tuple[dict, int]:
 
     scope_id = f"group:{incoming_group_id}" if incoming_group_id else f"dm:{sender}"
 
+    with chat_lock:
+        if _is_closed(scope_id):
+            return {"status": "ignored_deleted"}, 200
+        deletions_before = deletions.get(scope_id, 0)
+        deleted_chats.discard(scope_id)
+
+    def overtaken() -> bool:
+        return deletions.get(scope_id, 0) != deletions_before or _is_closed(scope_id)
+
+    def answer(messages: str | list[str] | dict) -> None:
+        with chat_lock:
+            if deletions.get(scope_id, 0) == deletions_before:
+                _queue_signal_replies(incoming_group_id, sender, messages)
+
+    member = sender
     try:
         if payload.get("source_uuid"):
             identity.remember(payload["source_uuid"], sender)
@@ -444,15 +596,21 @@ def _process_incoming(payload: Optional[Dict[str, Any]]) -> tuple[dict, int]:
                 _merge_aliases(job, scope_id, member)
             migration_reply = _handle_migration(scope_id, member, incoming_text, incoming_group_id)
             if migration_reply is not None:
-                _queue_signal_replies(incoming_group_id, sender, migration_reply)
+                answer(migration_reply)
                 return jsonify({"status": "processed"}), 200
         if migration_store.is_moved(scope_id):
             return {"status": "ignored_moved"}, 200
+        if overtaken():
+            return {"status": "ignored_deleted"}, 200
 
         if job is not None:
             switch_reply = _handle_job_switch(scope_id, member, incoming_text, incoming_group_id, job)
             if switch_reply is not None:
-                _queue_signal_replies(incoming_group_id, sender, switch_reply)
+                answer(switch_reply)
+                return jsonify({"status": "processed"}), 200
+            deletion_reply = _handle_deletion(scope_id, member, incoming_text, incoming_group_id, job)
+            if deletion_reply is not None:
+                answer(deletion_reply)
                 return jsonify({"status": "processed"}), 200
 
         if job is None:
@@ -470,39 +628,281 @@ def _process_incoming(payload: Optional[Dict[str, Any]]) -> tuple[dict, int]:
                     reply = result.get("reply", "") or job_selected_text(picked, picked_language)
                 else:
                     reply = job_set_ack(picked, guess_language(incoming_text))
-                _queue_signal_replies(incoming_group_id, sender, reply)
+                answer(reply)
                 return jsonify({"status": "processed"}), 200
-            _queue_signal_replies(incoming_group_id, sender, job_picker_text(incoming_text))
+            answer(job_picker_text(incoming_text))
             return jsonify({"status": "processed"}), 200
 
         result = router.forward(
             job, scope_id, member, incoming_text, incoming_group_id, incoming_attachments
         )
+        if overtaken():
+            return {"status": "ignored_deleted"}, 200
         if result.get("status") == "ignored_wrong_bot":
             return {"status": "ignored_wrong_bot"}, 200
+        if result.get("action") == "delete_group":
+            answer(_ask_deletion(scope_id, member, incoming_text, incoming_group_id, job))
+            return jsonify({"status": "processed"}), 200
         reply = result.get("reply", "")
         attachments = result.get("attachments") or []
         if attachments:
-            _queue_signal_replies(
-                incoming_group_id,
-                sender,
-                {"reply": reply, "attachments": attachments},
-            )
+            answer({"reply": reply, "attachments": attachments})
         else:
-            _queue_signal_replies(incoming_group_id, sender, reply)
+            answer(reply)
         hint = _claim_hint(scope_id, member)
         if hint:
-            _queue_signal_replies(incoming_group_id, sender, hint)
+            answer(hint)
         app.logger.info("Routed %s message for %s", job, scope_id)
     except Exception as exc:
         app.logger.exception("Router failed: %s", exc)
-        _queue_signal_replies(
-            incoming_group_id,
-            sender,
-            error_text(incoming_text),
-        )
+        answer(error_text(incoming_text))
+    finally:
+        _clean_up_overtaken(scope_id, member, deletions_before)
 
     return jsonify({"status": "processed"}), 200
+
+
+# The operator's endpoints (spec 016), for operator_cli.py. They return names, amounts and dates,
+# never rows of a backup (NFR2). Chat ids are sent in the body, so the access log has none.
+operator = Blueprint("operator", __name__, url_prefix="/operator")
+
+# How a job ended, from its last such event: event -> (kind, status).
+_JOB_RESULTS = {
+    "deleted": ("delete", "done"),
+    "delete_failed": ("delete", "failed"),
+    "restored": ("restore", "done"),
+    "restore_failed": ("restore", "failed"),
+}
+
+
+class OperatorRefused(Exception):
+    def __init__(self, code: str, reason: str, part: str = "", status: int = 409) -> None:
+        super().__init__(reason)
+        self.answer = {"error": code, "reason": reason, "part": part}
+        self.status = status
+
+
+@operator.before_request
+def _only_from_inside() -> Optional[tuple[dict, int]]:
+    # The address of the connection itself. Calls through the published port come from Docker's
+    # gateway. Never put a proxy fix in front of this app: it would trust a header instead.
+    if request.remote_addr != "127.0.0.1":
+        return {"error": "forbidden", "reason": "only for calls from inside the container", "part": ""}, 403
+    return None
+
+
+@operator.errorhandler(OperatorRefused)
+def _operator_refused(refused: OperatorRefused) -> tuple[dict, int]:
+    return refused.answer, refused.status
+
+
+@operator.errorhandler(RestoreRefused)
+def _restore_refused(refused: RestoreRefused) -> tuple[dict, int]:
+    return {"error": refused.code, "reason": refused.reason, "part": refused.part}, 409
+
+
+@operator.errorhandler(BackupError)
+def _backup_error(error: BackupError) -> tuple[dict, int]:
+    return {"error": "backup", "reason": str(error), "part": ""}, 409
+
+
+@operator.errorhandler(Exception)
+def _operator_failed(error: Exception) -> tuple[dict, int]:
+    app.logger.error("Operator call failed", exc_info=error)
+    return {"error": "error", "reason": "unexpected error, details are in the router's log", "part": ""}, 500
+
+
+def _operator_field(name: str) -> str:
+    value = (request.get_json(silent=True) or {}).get(name)
+    if not isinstance(value, str) or not value.strip():
+        raise OperatorRefused("bad_request", f"{name} is missing", status=400)
+    return value.strip()
+
+
+def _operator_reference() -> str:
+    return _operator_field("reference").upper()  # typed by hand
+
+
+def _operator_chat() -> str:
+    scope_id = _operator_field("chat")
+    if not scope_id.startswith(("group:", "dm:")):
+        raise OperatorRefused("bad_chat", "a chat id starts with group: or dm:", status=400)
+    return scope_id
+
+
+def _group_names(platform: str) -> Optional[dict[str, str]]:
+    """Names by chat of the groups the bot is in; None if the messenger does not say."""
+    client = whatsapp if platform == "whatsapp" else signal
+    try:
+        return {f"group:{group['id']}": group["name"] for group in client.list_groups()}
+    except Exception:
+        app.logger.exception("Could not read the %s groups", platform)
+        return None
+
+
+def _chat_view(scope_id: str, groups: Optional[dict[str, str]]) -> dict:
+    """name and in_chat are None when they are not known."""
+    view = {"id": scope_id, "platform": migrations.platform_of(scope_id)}
+    if scope_id.startswith("dm:"):
+        return {**view, "name": scope_id.removeprefix("dm:"), "in_chat": True}
+    return {
+        **view,
+        "name": (groups or {}).get(scope_id) or None,
+        "in_chat": None if groups is None else scope_id in groups,
+    }
+
+
+def _count_stored(bot: str, scope_id: str, language: Optional[str]) -> dict:
+    """Without a language, the bot answers in the chat's own and names it."""
+    group_id = scope_id.removeprefix("group:") if scope_id.startswith("group:") else None
+    return _call_bot(bot, "/internal/backup/count", {"scope_id": scope_id, "group_id": group_id, "language": language})
+
+
+def _amounts(scope_id: str) -> dict:
+    """What every bot and the router hold for a chat, and its language."""
+    active = router.resolve_job(scope_id)
+    language = None
+    bots = {}
+    for bot in sorted(router.bot_urls, key=lambda name: name != active):
+        try:
+            stored = _count_stored(bot, scope_id, language)
+        except requests.RequestException as error:
+            app.logger.exception("Could not read what %s has stored", bot)
+            raise OperatorRefused("unreachable", f"{bot} does not answer or reports an error", bot) from error
+        if stored["total"]:
+            bots[bot] = {key: stored[key] for key in ("total", "counts", "summary")}
+        if language is None and (bot == active or stored["total"]):
+            language = stored["language"]
+    if not bots and not chat_rows.in_use(scope_id):
+        raise OperatorRefused("no_data", "nothing is stored for this chat")
+    groups = _group_names(migrations.platform_of(scope_id)) if scope_id.startswith("group:") else None
+    return {
+        "chat": _chat_view(scope_id, groups),
+        "active_job": active,
+        "language": language or "en",
+        "bots": bots,
+        "router": chat_rows.count(scope_id),
+    }
+
+
+@operator.post("/chats")
+def operator_chats() -> dict:
+    groups = {platform: _group_names(platform) for platform in migrations.PLATFORM_NAMES}
+    unreadable = {platform for platform, names in groups.items() if names is None}
+    member_of = {scope_id for names in groups.values() for scope_id in names or ()}
+    chats = []
+    for scope_id in sorted({*chat_rows.scopes(), *member_of}):
+        bots = []
+        for bot in router.bot_urls:
+            # A bot that hangs would cost its time limit for every chat.
+            if bot in unreadable:
+                continue
+            try:
+                if _count_stored(bot, scope_id, None)["total"]:
+                    bots.append(bot)
+            except requests.RequestException:
+                app.logger.exception("Could not read what %s has stored", bot)
+                unreadable.add(bot)
+        if bots or scope_id in member_of or chat_rows.in_use(scope_id):
+            job = group_data_store.job_for(scope_id)
+            chats.append(
+                {
+                    **_chat_view(scope_id, groups[migrations.platform_of(scope_id)]),
+                    "active_job": router.get_job(scope_id),
+                    "bots": bots,
+                    "job": job.reference if job else None,
+                }
+            )
+    return {"chats": chats, "unreadable": sorted(unreadable)}
+
+
+@operator.post("/amounts")
+def operator_amounts() -> dict:
+    return _amounts(_operator_chat())
+
+
+@operator.post("/delete")
+def operator_delete() -> tuple[dict, int]:
+    scope_id = _operator_chat()
+    busy = OperatorRefused("busy", "this chat has an unfinished deletion or restore")
+    if group_data_store.job_for(scope_id) is not None:
+        raise busy
+    stored = _amounts(scope_id)
+    # Without the group list the job cannot tell whether to say goodbye, and would fail.
+    if stored["chat"]["in_chat"] is None:
+        raise OperatorRefused("group_list", "the messenger does not say which groups the bot is in")
+    group_id = scope_id.removeprefix("group:") if scope_id.startswith("group:") else None
+    reference = group_data_worker.start_deletion(scope_id, group_id, stored["language"], "operator")
+    if reference is None:
+        raise busy
+    return {"reference": reference, "status": "running"}, 202
+
+
+@operator.post("/list")
+def operator_list() -> dict:
+    return {"backups": backup_files.list()}
+
+
+@operator.post("/preview")
+def operator_preview() -> dict:
+    return group_data_worker.preview_restore(_operator_reference(), _operator_chat())
+
+
+@operator.post("/restore")
+def operator_restore() -> tuple[dict, int]:
+    reference = _operator_reference()
+    preview = group_data_worker.start_restore(reference, _operator_chat())
+    return {"reference": reference, "status": "running", "preview": preview}, 202
+
+
+@operator.post("/remove")
+def operator_remove() -> dict:
+    reference = _operator_reference()
+    if group_data_store.get_job(reference) is not None:
+        raise OperatorRefused("busy", "this backup has an unfinished deletion or restore")
+    backup_files.remove(reference)
+    group_data_store.add_event("removed", reference)
+    return {"reference": reference, "status": "removed"}
+
+
+@operator.post("/job")
+def operator_job() -> dict:
+    """The latest deletion or restore of a backup. A failed goodbye, leaving or message about the
+    restore is only a warning: the data is where it should be."""
+    reference = _operator_reference()
+    job = group_data_store.get_job(reference)
+    if job is not None:
+        return {
+            "reference": reference, "kind": job.kind, "status": "running", "state": job.state,
+            "stuck": bool(job.payload.get("stuck")),
+        }
+    result, early = None, []
+    for event in group_data_store.events():
+        if event["reference"] != reference:
+            continue
+        name = event["event"]
+        if name in _JOB_RESULTS:
+            kind, status = _JOB_RESULTS[name]
+            result = {
+                "reference": reference, "kind": kind, "status": status, "detail": event["detail"],
+                "warnings": early if name == "restored" else [],
+            }
+            early = []
+        elif name == "announce_failed":  # comes before "restored"
+            early = [name]
+        elif name in ("goodbye_failed", "leave_failed") and result:  # come after "deleted"
+            result["warnings"].append(name)
+    if result is None:
+        raise OperatorRefused("not_found", f"no deletion or restore of {reference} is known", status=404)
+    return result
+
+
+@operator.post("/log")
+def operator_log() -> dict:
+    return {"events": group_data_store.events()}
+
+
+app.register_blueprint(operator)
 
 
 if __name__ == "__main__":
@@ -510,4 +910,5 @@ if __name__ == "__main__":
     port = int(os.getenv("BOT_PORT", "5100"))
     send_thread = threading.Thread(target=_run_signal_send_loop, daemon=True)
     send_thread.start()
+    group_data_worker.start()
     app.run(host=host, port=port)

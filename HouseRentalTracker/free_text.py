@@ -16,6 +16,8 @@ import llm_extract
 
 logger = logging.getLogger(__name__)
 
+DELETE_GROUP = "delete_group"
+
 # kind -> description shown to the model. Spec 013 adds its trip kinds here.
 KINDS: dict[str, str] = {
     "chatter": "not about a tracked rental listing, or unclear",
@@ -43,6 +45,8 @@ KINDS: dict[str, str] = {
     "trip_require": "adds or replaces a requirement of a trip, e.g. needs a sauna, at least 5 bedrooms (trip, requirement, condition)",
     "trip_unrequire": "removes a requirement from a trip (trip, requirement)",
     "trip_check": "asks to check a trip's houses against its requirements (trip), or why one house does (not) meet one requirement (trip, listing_ref, requirement)",
+    # spec 016 FR4: only passed on to the router, which asks for confirmation
+    DELETE_GROUP: "asks the bot itself to go for good and delete everything it has stored for this whole chat, e.g. \"we don't need you any more, delete everything\", \"wir brauchen dich nicht mehr, lösch alles\" (never for one listing, note or trip: those are remove_listing, remove_note and trip_delete)",
 }
 
 # Read-only commands the model may pick (spec 012 FR17). Nothing that changes data.
@@ -224,7 +228,13 @@ def _ask_model(message: str, chat_lang: str, context: Context | None) -> list[In
     intents = _with_urls(message, intents)
     if intents is None:
         return []
-    return [i for i in intents if i.kind != "chatter"]
+    intents = [i for i in intents if i.kind != "chatter"]
+    others = [i for i in intents if i.kind != DELETE_GROUP]
+    # Deleting the whole chat counts only as the message's sole request, and never as a
+    # correction of a proposed plan: that message is then read again on its own.
+    if others or (context is not None and context.previous_plan):
+        return others
+    return intents
 
 
 def classify_plan(message: str, chat_lang: str, context: Context | None = None) -> list[Intent]:

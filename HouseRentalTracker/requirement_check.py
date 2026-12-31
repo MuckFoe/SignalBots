@@ -22,6 +22,7 @@ import lookups
 import page_store
 import requirement_llm
 import requirement_store
+import scope_guard
 import trip_store
 from requirement_parse import Condition
 
@@ -341,8 +342,10 @@ def check_house(storage, conn, scope_id: str, trip, listing_row, *, lookups_ok: 
     Never loads the page (NFR). ``lookups_ok`` allows a geocode or routing call,
     stored as derived facts; without it only stored values count. ``ask_ok``
     lets the LLM be asked about the kept page text when no fresh answer exists.
-    Returns ``[(Requirement, Result)]`` in requirement order.
+    Returns ``[(Requirement, Result)]`` in requirement order, and nothing when the
+    chat was deleted while the LLM or a lookup was asked (spec 016 FR7).
     """
+    deletions = scope_guard.deletions(scope_id)
     reqs = requirement_store.effective(conn, scope_id, trip)
     if not reqs:
         return []
@@ -382,6 +385,8 @@ def check_house(storage, conn, scope_id: str, trip, listing_row, *, lookups_ok: 
                 conn, scope_id, lid, req.name, req.cond, ask_ok=ask_ok)
             res = decide(req.cond, view, trip, req.id)
         out.append((req, res))
+    if scope_guard.deletions(scope_id) != deletions:
+        return []
     requirement_store.save_results(conn, scope_id, trip.id, lid,
                                    {_req_key(req): (res.status, res.value) for req, res in out},
                                    datetime.now().isoformat(timespec="seconds"))
@@ -441,7 +446,8 @@ def after_poll(storage, outcomes, *, today: Optional[date] = None) -> list:
     when no answer exists for the current kept text, i.e. the text changed (FR22).
     A (house, trip) whose read failed this night is left alone, so a scrape error
     does not turn a result into *unknown*. A requirement with no stored result is
-    saved silently. Returns ``[(scope_id, message)]``, one per (house, trip) with a change.
+    saved silently, and so is a change since before the chat was restored (spec 016 FR21).
+    Returns ``[(scope_id, message)]``, one per (house, trip) with a change.
     """
     import requirement_render  # lazy: the renderer imports this module
 
@@ -450,8 +456,9 @@ def after_poll(storage, outcomes, *, today: Optional[date] = None) -> list:
     for outcome in outcomes:
         row, _changed, result = outcome
         failed = bool(getattr(result, "error", None))
-        entry = houses.setdefault((row["scope_id"], row["id"]), {"ok": False, "failed_trips": set()})
+        entry = houses.setdefault((row["scope_id"], row["id"]), {"ok": False, "failed_trips": set(), "restored": {}})
         trip_id = getattr(outcome, "trip_id", None)
+        entry["restored"][trip_id] = getattr(outcome, "before_restore", False)
         if failed:
             if trip_id is not None:
                 entry["failed_trips"].add(trip_id)
@@ -463,15 +470,23 @@ def after_poll(storage, outcomes, *, today: Optional[date] = None) -> list:
         if not entry["ok"]:
             continue
         try:
-            messages += _after_poll_house(storage, scope_id, lid, entry["failed_trips"], today, numbers,
-                                          requirement_render)
+            messages += _after_poll_house(storage, scope_id, lid, entry["failed_trips"], entry["restored"], today,
+                                          numbers, requirement_render)
         except Exception:
             logger.exception("Requirement check after poll failed for listing %s", lid)
     return messages
 
 
-def _after_poll_house(storage, scope_id: str, lid: int, failed_trips: set, today: date, numbers: dict,
-                      render) -> list:
+def _decided_at(conn, trip_id: int, lid: int) -> dict:
+    """When each stored result was decided. ``checked_at`` is in the server's own time zone."""
+    rows = conn.execute("SELECT req_key, checked_at FROM trip_requirement_result WHERE trip_id = ? AND listing_id = ?",
+                        (trip_id, lid)).fetchall()
+    return {row[0]: datetime.fromisoformat(row[1]).astimezone().isoformat() for row in rows}
+
+
+def _after_poll_house(storage, scope_id: str, lid: int, failed_trips: set, restored: dict, today: date,
+                      numbers: dict, render) -> list:
+    """``restored``: per checked trip (None: the house's own dates), whether its last read was before a restore."""
     out = []
     conn = storage._connect()
     try:
@@ -484,11 +499,15 @@ def _after_poll_house(storage, scope_id: str, lid: int, failed_trips: set, today
             if not requirement_store.effective(conn, scope_id, trip):
                 continue
             before = requirement_store.get_results(conn, scope_id, trip.id, lid)
+            decided_at = _decided_at(conn, trip.id, lid)
             results = check_house(storage, conn, scope_id, trip, row, lookups_ok=False, ask_ok=True)
+            if restored.get(trip.id, any(restored.values())):
+                continue
             changes = []
             for req, res in results:
                 old = before.get(_req_key(req))
-                if old is not None and old[0] != res.status:
+                if (old is not None and old[0] != res.status
+                        and not storage.read_before_restore(scope_id, decided_at[_req_key(req)])):
                     changes.append((req, old[0], old[1], res))
             if not changes:
                 continue

@@ -1,0 +1,169 @@
+{
+ "version": 1,
+ "tables": {
+  "expense_splits": [
+   {
+    "expense_id": 1,
+    "member_sender": "+491700000001",
+    "share_cents": 4501,
+    "share_multiplier": 1.0
+   },
+   {
+    "expense_id": 1,
+    "member_sender": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "share_cents": 4500,
+    "share_multiplier": 1.0
+   },
+   {
+    "expense_id": 2,
+    "member_sender": "+491700000001",
+    "share_cents": 750,
+    "share_multiplier": 0.3
+   },
+   {
+    "expense_id": 2,
+    "member_sender": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "share_cents": 4250,
+    "share_multiplier": 1.0
+   }
+  ],
+  "chat_admins": [
+   {
+    "id": 1,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "+491700000001",
+    "created_at": "2026-12-31 10:52:51"
+   }
+  ],
+  "chat_settings": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "language": "de",
+    "currency": "CHF",
+    "bot_id": "",
+    "updated_at": "2026-12-31 10:52:51"
+   }
+  ],
+  "command_usage": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "+491700000001",
+    "command_key": "help",
+    "usage_count": 1,
+    "updated_at": "2026-12-31 10:52:51"
+   }
+  ],
+  "expenses": [
+   {
+    "id": 1,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "description": "Einkauf",
+    "amount_cents": 9001,
+    "currency": "CHF",
+    "paid_by": "+491700000001",
+    "split_type": "equal",
+    "created_by": "+491700000001",
+    "created_at": "2026-12-31 10:52:51"
+   },
+   {
+    "id": 2,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "description": "Miete",
+    "amount_cents": 5000,
+    "currency": "CHF",
+    "paid_by": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "split_type": "weighted",
+    "created_by": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "created_at": "2026-12-31 10:52:51"
+   }
+  ],
+  "members": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "+491700000001",
+    "display_name": "Anna",
+    "created_at": "2026-12-31 10:52:51"
+   },
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "sender": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "display_name": "Ben",
+    "created_at": "2026-12-31 10:52:51"
+   }
+  ],
+  "pending_expense_adds": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "requested_by": "+491700000001",
+    "step": "amount",
+    "amount_cents": null,
+    "description": "",
+    "paid_by": "",
+    "split_members_json": "[]",
+    "expires_at": "2027-01-01 10:52:51",
+    "created_at": "2026-12-31 10:52:51",
+    "split_multipliers_json": "{}",
+    "last_activity_at": "2026-12-31 10:52:51",
+    "previous_step": ""
+   }
+  ],
+  "pending_member_names": [
+   {
+    "scope_id": "group:Z3JvdXAtYQ",
+    "requested_by": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "purpose": "join",
+    "expires_at": "2027-01-01 10:52:51",
+    "created_at": "2026-12-31 10:52:51",
+    "last_activity_at": "2026-12-31 10:52:51",
+    "previous_step": "",
+    "step": "name"
+   }
+  ],
+  "settlements": [
+   {
+    "id": 1,
+    "scope_id": "group:Z3JvdXAtYQ",
+    "from_sender": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "to_sender": "+491700000001",
+    "amount_cents": 1000,
+    "currency": "CHF",
+    "note": "bar",
+    "created_by": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "created_at": "2026-12-31 10:52:51"
+   }
+  ],
+  "chat_groups": [
+   {
+    "id": 1,
+    "group_id": "Z3JvdXAtYQ",
+    "created_at": "2026-12-31 10:52:51"
+   }
+  ],
+  "contacts": [
+   {
+    "id": 1,
+    "number": "+491700000001",
+    "created_at": "2026-12-31 10:52:51"
+   },
+   {
+    "id": 2,
+    "number": "70a4ae95-d4df-444f-86eb-a9a1dc1416d6",
+    "created_at": "2026-12-31 10:52:51"
+   }
+  ]
+ },
+ "counts": {
+  "expense_splits": 4,
+  "chat_admins": 1,
+  "chat_settings": 1,
+  "command_usage": 1,
+  "expenses": 2,
+  "members": 2,
+  "pending_expense_adds": 1,
+  "pending_member_names": 1,
+  "settlements": 1,
+  "chat_groups": 1,
+  "contacts": 2
+ },
+ "digest": "36137d2aed86534826af6ffa3e703a5d7d75cd55690b2c52980bb42d2de51976"
+}

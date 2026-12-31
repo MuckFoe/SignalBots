@@ -21,8 +21,14 @@ Mac mini on the same LAN runs the model that specs 006 and 008 use.
   `housechoretracker_bot-data` (chores.db), `rental-bot-data`, `router-data`,
   `whatsapp-sessions`, plus `housechoretracker_signal-cli-config` for the Signal
   link. The two `housechoretracker_*` volumes are external and must exist
-  before the stack starts.
-- **FR3** — Each bot migrates its own schema on startup without losing data.
+  before the stack starts. The named volume `group-backups` holds the backup
+  files of deleted chats (spec 016). Only bot-router mounts it, at `/backups`,
+  and a redeploy keeps it. (Added 2026-12-31.)
+- **FR3** — Each bot migrates its own schema on startup without losing data. A
+  migration that rebuilds a table with `AUTOINCREMENT` also carries over its
+  row in `sqlite_sequence`. Otherwise SQLite can give the id of a deleted row to
+  another chat, and a backup that still holds that id can no longer be restored
+  (spec 016).
 - **FR4** — `python deploy_stack.py` uploads each bot directory over SSH to
   `/home/signalbot/bots` on the VM, except tests, caches, `.env` files and
   databases. It makes sure the remote `.env` has the required keys (it
@@ -43,7 +49,8 @@ Mac mini on the same LAN runs the model that specs 006 and 008 use.
   `<bot>-de` / `<bot>-en` block for each bot that changed. After deploying,
   `python broadcast_changelog.py` (dry run) and then `--send` send only the
   newest entry, each set-up group getting its own bot's block in its language.
-  `--only <bot>` limits the send to one bot's groups.
+  `--only <bot>` limits the send to one bot's groups. Chats that are deleted, or
+  being deleted or restored (spec 016), are skipped.
 - **FR6** — Signal link monitor: `check_signal_link.sh` runs on the VM by cron
   every 15 minutes and logs a line only when the link state changes
   (OK ↔ BROKEN).
@@ -61,15 +68,26 @@ Mac mini on the same LAN runs the model that specs 006 and 008 use.
 - **FR8** — Rental page reads run at night (`POLL_TIMES=02:00` UTC) so that
   they do not hold up chore messages, because the Mac mini serves one request
   at a time.
+- **FR9** — `python group_backups.py` is the operator's script for spec 016:
+  `chats`, `delete <chat>`, `list`, `restore <reference> <chat> [--preview]`,
+  `remove <reference>` and `log`. It runs `operator_cli.py` in the bot-router
+  container over SSH, because the router answers these calls only from inside
+  the container. A chat is given by its id or by a name; a name that fits
+  several chats is refused with the list of their ids. Before `delete`,
+  `restore` and `remove` it shows what is affected and goes on only after "yes"
+  or "ja". After a deletion or restore has started it waits for the end, but
+  stops waiting when the job is stuck, after about 10 minutes, or when the
+  server no longer answers; the job goes on without it. (Built 2026-12-31.)
 
 ## Acceptance criteria
 
 - **FR1** — `docker ps` on the VM shows the containers from FR1, and none
   listens on a non-loopback address.
 - **FR2** — `docker compose down` followed by `up -d` keeps every chore,
-  rental and job assignment.
+  rental and job assignment, and every backup of a deleted chat.
 - **FR3** — A bot started on a database from the previous release starts and
-  keeps its rows.
+  keeps its rows. After a table rebuild, a new row gets no id that was used
+  before.
 - **FR4** — `python deploy_stack.py verify` reports `/health` ok for every bot.
   A new module added to a bot ships without touching `deploy_stack.py`. After a
   deploy, the VM has a fresh timestamped backup of each database, at most 10
@@ -82,6 +100,8 @@ Mac mini on the same LAN runs the model that specs 006 and 008 use.
   request returns valid JSON.
 - **FR8** — No rental LLM request is logged on the Mac mini between 06:00 and
   24:00 local time, except for a manual `check`.
+- **FR9** — Without "yes" or "ja", `delete`, `restore` and `remove` change
+  nothing. `restore --preview` asks nothing and changes nothing.
 
 ## Open questions
 

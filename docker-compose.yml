@@ -45,6 +45,8 @@ services:
       - DATABASE_PATH=/data/router.db
     volumes:
       - router-data:/data
+      # Backups of deleted chats, for the operator only (spec 016). No other service mounts this.
+      - group-backups:/backups
     ports:
       - "127.0.0.1:5100:5100"
     depends_on:
@@ -131,6 +133,8 @@ volumes:
     name: whatsapp-sessions
   router-data:
     name: router-data
+  group-backups:
+    name: group-backups
   bot-data:
     name: housechoretracker_bot-data
     external: true

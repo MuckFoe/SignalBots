@@ -1,11 +1,21 @@
 from __future__ import annotations
 
 import json
+import os
+import sqlite3
+import tempfile
 import unittest
+from contextlib import closing
+from unittest import mock
 
 import llm_extract
 import free_text
-from free_text import Intent, classify
+import trip_store
+from commands import handle_command
+from free_text import Intent, classify, classify_plan
+from poller import Poller
+from scrapers import ScraperRegistry
+from storage import Storage
 
 
 class FakeLlm:
@@ -77,6 +87,99 @@ class ClassifyTests(unittest.TestCase):
             self.assertEqual(classify("hi", "en").kind, "trip_x")
         finally:
             del free_text.KINDS["trip_x"]
+
+    # spec 016 FR4
+    def test_delete_group_alone_is_kept_and_ignored_beside_other_actions(self):
+        self.fake(plan({"kind": "delete_group"}))
+        self.assertEqual([i.kind for i in classify_plan("delete everything", "en")], ["delete_group"])
+        self.fake(plan({"kind": "delete_group"}, {"kind": "remove_listing", "listing_ref": "Chalet"}))
+        self.assertEqual([i.kind for i in classify_plan("x", "en")], ["remove_listing"])
+        self.fake(plan({"kind": "command", "command": "overview"}, {"kind": "delete_group"}))
+        self.assertEqual([i.kind for i in classify_plan("x", "en")], ["command"])
+
+    def test_delete_group_is_no_correction_of_a_pending_plan(self):
+        self.fake(plan({"kind": "delete_group"}))
+        context = free_text.Context(previous_plan="1. delete trip")
+        self.assertEqual(classify_plan("delete everything", "en", context), [])
+
+
+def plan(*actions) -> str:
+    return json.dumps({"actions": list(actions)})
+
+
+class DeleteGroupCommandTest(unittest.TestCase):
+    """Spec 016 FR4: the bot only passes the request on; the router asks and deletes."""
+
+    ANNA = "+491700000001"
+    GROUP = "g1"
+    SCOPE = "group:g1"
+    ACTION = {"action": "delete_group"}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = os.path.join(tmp.name, "r.db")
+        env = mock.patch.dict(os.environ, {"BOT_REGISTRY": "", "BOT_INSTANCE_ID": "default"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(llm_extract.set_client, None)
+        self.storage = Storage(self.path)
+        self.registry = ScraperRegistry()
+        self.poller = Poller(self.storage, self.registry)
+        self.storage.set_language(self.SCOPE, "en")
+        self.storage.add_admin(self.SCOPE, self.ANNA)
+        self.storage.set_bot_id(self.SCOPE, "default")
+        with closing(sqlite3.connect(self.path)) as conn:
+            conn.row_factory = sqlite3.Row
+            trip_store.ensure_schema(conn)
+            for scope in (self.SCOPE, f"dm:{self.ANNA}"):
+                trip_store.create_trip(conn, scope, "Skiing")
+            conn.commit()
+
+    def say(self, text, *actions, group=True):
+        llm_extract.set_client(FakeLlm(plan(*actions)))
+        scope, group_id = (self.SCOPE, self.GROUP) if group else (f"dm:{self.ANNA}", None)
+        return handle_command(self.storage, self.registry, self.poller, text, self.ANNA, scope, group_id)
+
+    def rows(self):
+        with closing(sqlite3.connect(self.path)) as conn:
+            return [line for line in conn.iterdump() if line.startswith("INSERT")]
+
+    def test_only_the_action_is_returned_and_nothing_changes(self):
+        before = self.rows()
+        for text in ("we don't need you any more, delete everything", "wir brauchen dich nicht mehr, lösch alles",
+                     "admin please delete everything"):
+            for group in (True, False):
+                self.assertEqual(self.say(text, {"kind": "delete_group"}, group=group), self.ACTION, text)
+        self.assertEqual(self.rows(), before)
+
+    def test_ignored_inside_a_longer_plan(self):
+        reply = self.say("which trips are there? and delete everything", {"kind": "trip_show"}, {"kind": "delete_group"})
+        self.assertIn("Skiing", str(reply))
+        self.assertNotIn("delete_group", str(reply))
+
+    def test_trip_delete_still_asks_about_the_trip(self):
+        reply = self.say("the skiing holiday can go", {"kind": "trip_delete", "trip": "Skiing"})
+        self.assertIsInstance(reply, str)
+        self.assertIn("Skiing", reply)
+
+    def test_remove_listing_is_still_remove_listing(self):
+        llm_extract.set_client(FakeLlm(plan({"kind": "remove_listing", "listing_ref": "Chalet"})))
+        self.assertEqual([(i.kind, i.listing_ref) for i in classify_plan("Schmeiß das Chalet raus", "de")],
+                         [("remove_listing", "Chalet")])
+
+    def test_while_a_plan_waits_for_yes(self):
+        self.say("delete skiing and make a summer trip", {"kind": "trip_delete", "trip": "Skiing"},
+                 {"kind": "trip_new", "trip": "Summer"})
+        before = self.rows()
+        self.assertIn("pending_plan", "".join(before))
+        self.assertEqual(self.say("just delete everything and go", {"kind": "delete_group"}), self.ACTION)
+        self.assertEqual(self.rows(), before)
+
+    def test_admin_help_names_the_exact_command(self):
+        self.assertIn("admin delete group", self.say("admin help"))
+        self.storage.set_language(self.SCOPE, "de")
+        self.assertIn("admin gruppe löschen", self.say("admin hilfe"))
 
 
 if __name__ == "__main__":

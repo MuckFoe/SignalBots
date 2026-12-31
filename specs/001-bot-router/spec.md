@@ -19,7 +19,8 @@ message there and sends the bot's reply back on the right platform.
   *Deprecated*). One job per scope.
 - **Bot contract** — the endpoints every bot serves: `GET /health`,
   `POST /internal/scope`, `POST /internal/handle`, plus `POST /internal/migrate`
-  and `POST /internal/merge_member` (spec 002).
+  and `POST /internal/merge_member` (spec 002), and
+  `POST /internal/backup/{count,export,delete,import}` (spec 016).
 
 ## Functional requirements
 
@@ -67,6 +68,25 @@ message there and sends the bot's reply back on the right platform.
   asks for confirmation (yes/no) before storing the new job. The old bot's data
   for that chat stays where it is but gets no more messages. A non-admin is
   refused.
+- **FR14** — *(built 2026-12-31, spec 016)* `admin delete group` /
+  `admin gruppe löschen` asks whether everything stored for the chat should be
+  deleted, and lists what every bot holds. In a group whose current bot has
+  admins only an admin may ask; without admins, and in direct chats, anyone.
+  If a bot cannot say what it holds, the router says that deleting did not work
+  and asks nothing. A bot can start the same question with
+  `{"action": "delete_group"}`.
+  - Only the person who asked can confirm, within 10 minutes, with `yes delete`
+    / `ja löschen`, or cancel with `no`, `cancel`, `nein`, `abbrechen`. Someone
+    else's confirmation is refused. Every other message goes to the bot and
+    leaves the question open. An open bot switch (FR13) gets its answer first.
+  - A background worker then deletes the chat's data, says goodbye and leaves
+    the group. Backups go to `BACKUP_DIRECTORY` (default `/backups`), messages
+    to the operator to `RENTAL_OPERATOR_NUMBER`.
+- **FR15** — *(built 2026-12-31, spec 016)* A chat that is being deleted or
+  restored, or that is silenced after its deletion, gets no answer: its messages
+  are ignored and queued replies to it are dropped. A request that was still
+  running when its chat was deleted sends nothing and leaves no rows. A group
+  that is being deleted cannot be moved (spec 002).
 
 ## Acceptance criteria
 
@@ -98,6 +118,12 @@ message there and sends the bot's reply back on the right platform.
   `yes`, and the next message is answered by rental-bot. Sending `list` again
   after switching back to chores shows the old chores. A non-admin gets
   "only admins".
+- **FR14** — An admin sends `admin delete group` and sees what will be removed;
+  nothing has changed. `yes delete` from someone else is refused. `yes delete`
+  from the admin after 9 minutes deletes the group, after 11 minutes it is an
+  ordinary message.
+- **FR15** — "list" in a group the bot could not leave gets no reply. "hello" in
+  a deleted direct chat gets the job picker.
 
 ## Deprecated
 
@@ -120,4 +146,5 @@ None. A chat's job can be changed by an admin (FR13, decided 2026-11-24).
 
 - What each bot does with a message: specs 003–008.
 - Moving a group between platforms and member identity: spec 002.
+- Backup files, restoring and the operator's commands: spec 016.
 - Deployment: spec 009.

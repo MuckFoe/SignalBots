@@ -21,7 +21,9 @@ back during quiet hours, and pauses them while a member is on vacation.
   interval until someone sends `done`. The default interval depends on the
   schedule: 5 min for minute or hour schedules, 1 h for schedules under 7 days,
   and 8 h for weekly, weekday, longer and one-time schedules. A chore that
-  needs no confirmation reminds once per due date.
+  needs no confirmation reminds once per due date, each time at its own
+  reminder time (FR4), also when quiet hours held the previous one back until
+  the next day. A one-time chore repeats like one that needs confirmation.
 - **FR3** — A reminder names the chore and, if confirmation is needed, the
   exact `done <chore>` reply.
 - **FR4** — A chore can have a reminder time (`HH:MM`, group local time).
@@ -58,6 +60,13 @@ back during quiet hours, and pauses them while a member is on vacation.
   stats entry, and `done` clears it. Chores without a schedule cannot be
   skipped. Free text such as "we don't need the biokiste this week" maps to the
   same command through the LLM intent `skip_chore`.
+- **FR14** — When a deleted chat is restored (spec 016 FR21), reminders that
+  fell into the time it was deleted are not sent. A chore without confirmation
+  reminds next at its next due time; one that needs confirmation, and an open
+  one-time chore, at its next repeat time. Nothing is marked as done, so
+  overdue chores still show as overdue. Vacations that started or ended
+  meanwhile get the right status, and the pause of FR11, without a message. An
+  overdue Signal link reminder counts anew from the restore.
 
 ## Acceptance criteria
 
@@ -86,6 +95,9 @@ back during quiet hours, and pauses them while a member is on vacation.
 - **FR13** — A daily chore left overdue stops reminding after `skip <chore>`
   and no `chore_logs` row is written. A chore not yet due, skipped, does not
   remind at its next due time. (`test_skip.py`)
+- **FR14** — A chat with an "every Monday" and an "every 7 days" chore, restored
+  after three weeks, gets nothing at once and then the same reminders as a chat
+  that was never deleted. (`test_restore_reminders.py`)
 - **FR12** — The group receives "<name>'s vacation has started" and later
   "… is over".
 
@@ -97,4 +109,5 @@ One member's vacation pauses the whole group's reminders, as it does today
 
 ## Sources
 
-Tests: `test_whole_picture.py`, `test_command_surface_extra.py`.
+Tests: `test_whole_picture.py`, `test_command_surface_extra.py`,
+`test_skip.py`, `test_reminder_targets.py`, `test_restore_reminders.py`.
