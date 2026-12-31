@@ -72,8 +72,76 @@ instead of, or next to, `stays`). **Task 5 is on hold until this is settled.**
 Chrome, outside the reader, one page of p5063037: open the picker, page through
 the months, save each day button's text and attributes, pick 17–31 Oct + Senden,
 save the price box. Script `~/page-reader/next/calendar_probe.py`, results in
-`~/page-reader-probe/`. Result: see "Investigation load result" below (filled in
-when it ran).
+`~/page-reader-probe/`. Result below.
+
+## Investigation load result (2026-12-31 10:14, Villa Baronessa p5063037)
+
+Script in the repo: `macmini/page-reader/calendar_probe.py` (copy on the mini in
+`~/page-reader/next/`, run once as LaunchAgent `local.page-reader-calendar-probe`,
+since removed). Raw results on the mini: `~/page-reader-probe/2026-12-31-101433/`
+(screenshots, picker HTML per month, `requests.json` with every data request per step).
+`speedtest.py` from the night is in the same folder.
+
+**1. The calendar data comes with the page load. Paging months asks nothing.**
+At load, GraphQL `PropertyRatesDateSelectorQuery` (200) brings the calendar.
+Opening the picker (`[data-stid*="date-selector-input1"]`) and 12 clicks on
+`button[data-stid*="next"]` sent **no GraphQL request**, only the site's
+tracking/sensor calls (`/Q88dH23Ln/...`, `/fcp/v1/i`). So: **one page load = the
+whole calendar** (13 two-month views, Oct 2027 to Nov 2028 seen).
+
+**2. Day states are in the DOM, not only in colours.** Per day: `<td class="uitk-day">`
+with `div.uitk-day-button` (`aria-disabled`, classes), `div.uitk-day-aria-label`
+`aria-label="Montag, 8. November 2027"` (plus ", Ausgewähltes Check-in-Datum"
+for the picked days), `div.uitk-availability-background uitk-background-<state>`,
+and the nightly price as text (`926&nbsp;€`). Seen combinations (427 days):
+
+| background | button | aria-disabled | price | meaning |
+|---|---|---|---|---|
+| `available` | `uitk-day-selectable uitk-day-clickable` | false | yes (210) | free, arrival possible, average a night |
+| `available` | selectable | false | **no** (62: all of May and June 2028) | selectable without a price: probably no rates set yet. Unclear |
+| `available` | — | true | no (4: 28 Dec 2027, 29–30 Apr 2028) | **no arrival possible** (the grey days) |
+| `unavailable` | — | true | no (150: 4 Jul 2028 onwards) | booked, or **beyond the booking range**: everything from July 2028 is unavailable, so probably the range end, not bookings |
+| `pm-unavailable` | — | true | no (1: 3 Jul 2028) | half day: afternoon taken (start of the unavailable block). `am-unavailable` expected for the end of a booking |
+
+Villa Baronessa is free all of Oct 2027 to Apr 2028 (1.065 € a night in Oct,
+926 € in Nov). The user's screenshots (529–552 €, booked 16–30 Nov) must be of
+another house. Not yet seen live: a real booking in the middle of free days
+(beige) on one of our houses. The Almhütte in August 2027 ("kein Check-in möglich")
+is the obvious next probe.
+
+**3. "Senden" is expensive and was refused.** It changed the URL (`&startDate=…
+&endDate=…&searchId=…`, no new document) but sent ~10 GraphQL queries again
+(reviews, host, banners, `PropertyRatesDateSelectorQuery`, …), and **8 of them got
+429**. (A cookie-removal call at load also got 429.) The total after it still read
+"Der aktuelle Preis beträgt 20.548 €" (the 17–31 Oct price at load). So: picking
+dates + Senden is not a cheap way to exact totals. Exact totals stay a dated
+page load (one per stay, within the hourly cap), for the few stays that matter
+(e.g. one that just became free).
+Picking days failed: the clickable element is `div.uitk-day-button` whose child
+has the aria-label. Select it with `div.uitk-day-button:has([aria-label^="Montag, 18. Oktober 2027"])`.
+
+**4. Not tested yet:** paging back (the dated link opens at its check-in
+month; load with a link near today, or page back), the guest count's effect, and
+whether `PropertyRatesDateSelectorQuery` is ever refused on its own.
+
+**What it means for spec 011 (to decide with the user):**
+- One load per house a day reads every day's state and nightly price for about
+  18 months. A rough watch needs no per-stay loads. The pace problem goes away
+  (2 houses = 2 loads a day).
+- Free/not free for a stay = every night from arrival to departure − 1 is
+  `available`, the arrival day selectable with a price (and the departure day not
+  fully `unavailable`). The minimum stay is not visible per day; the price note
+  says "based on the minimum stay".
+- Price per stay = the sum of the nightly averages: an **estimate**. Discounts
+  ("Kombinierte Angebote – 1.028 € Rabatt" in the user's screenshot), fees and
+  cleaning are missing. Messages would say "about". An exact total costs a dated
+  load.
+- Needed: a reader mode "calendar" (open picker, page N months, return per day
+  date/state/price as JSON), a spec 015 change (the reader then clicks beyond
+  declining cookies), a spec 011 change (FR7/FR8/FR9 from the calendar; "Gentle"
+  becomes one calendar load per house a day), and tasks 5, 6, 9, 10 re-cut.
+- `Wish`/`stays_for` (task 4) and the LLM client (task 7) stay as they are.
+
 
 ## What is left (2026-12-31)
 
