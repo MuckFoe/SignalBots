@@ -39,6 +39,8 @@ Gibt es keine Admins, darf das jede Person in der Gruppe.
 ❓ Der Bot zeigt euch zuerst, was er löscht, und fragt nach. Erst mit „ja löschen“ geht es los. Danach verabschiedet er sich und verlässt die Gruppe.
 
 💾 Aus Versehen gelöscht? Wer den Bot betreibt, kann 90 Tage lang alles wiederherstellen, auch Häuser und Reisen. Den Code dafür schickt der Bot zum Abschied.
+
+💶 Außerdem bei fewo-direkt: Beobachtet ihr ein Haus für mehrere Zeiträume, kann der Preis für einige davon geschätzt sein und um ein paar Euro abweichen.
 ```
 
 ```rentals-en
@@ -50,6 +52,8 @@ If there are no admins, anyone in the group can do it.
 ❓ The bot first shows what it will delete and asks you to confirm. Nothing happens until you reply "yes delete". Then it says goodbye and leaves the group.
 
 💾 Deleted by mistake? The person who runs the bot can bring everything back for 90 days, including houses and trips. The bot sends you the code for that when it says goodbye.
+
+💶 Also, for fewo-direkt: if you watch one house for several date ranges, the price for some of them may be an estimate and a few euros off.
 ```
 
 ```expenses-de
@@ -76,6 +80,9 @@ If there are no admins, anyone in the group can do it.
 
 ### Under the hood
 
+- Spec 011 tasks 5, 6, 8, 9, 10: fewo-direkt reads one calendar per house a day, HomeToGo checks one stay;
+  new tables `calendars` and `stay_changes`. Free-text periods and lengths are not wired to the chat yet.
+- Every container names its DNS server (after a server restart some had none).
 - Spec 016. The router runs deletions and restores in one worker thread
   (`group_data.py`, `group_data_jobs.py`, `backup_files.py`, `router_data.py`). Each bot has
   `/internal/backup/{count,export,delete,import}` on top of `scope_backup.py`, and
