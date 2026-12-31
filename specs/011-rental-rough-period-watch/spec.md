@@ -49,14 +49,19 @@ compares stays, not single days.
 - **FR6** – IF the local AI does not answer or its reading is not valid THE
   SYSTEM SHALL save nothing and ask for the period with an example it can read
   without the AI.
-- **FR7** – THE SYSTEM SHALL turn a rough watch into its exact stays, ask the
-  site for each of them at random times through the day, and remember each
-  stay's state and price. This is how every site is read that answers for exact
-  dates: fewo-direkt and the HomeToGo family.
+- **FR7** – THE SYSTEM SHALL turn a rough watch into its exact stays and
+  remember each stay's state and price. For fewo-direkt it SHALL load each
+  rental's page once a day, read its date calendar (every day's state and
+  nightly price for the coming months) and work out every stay from it. That
+  load is a dated link for one stay (one that just became free, else the
+  cheapest free one, else the earliest), so that stay also gets the site's exact
+  total; the other prices are estimates from the calendar. The HomeToGo family
+  is asked for each stay at random times through the day.
 - **FR8** – WHEN a stay changes from free to not free THE SYSTEM SHALL tell the
   chat that it is no longer available, probably booked.
 - **FR9** – WHEN a stay changes from not free to free THE SYSTEM SHALL tell the
-  chat that it is available again, with its price.
+  chat that it is available again, with its price ("about" when it is an
+  estimate from the calendar).
 - **FR10** – THE SYSTEM SHALL send changes (FR8, FR9) within 2 hours of seeing
   them, at most one message per rental in 2 hours, listing the changed stays and, for each wanted length, how many
   known free stays are left.
@@ -85,11 +90,13 @@ compares stays, not single days.
 
 - **Gentle** – page loads per website across all chats follow spec 015's caps:
   one at a time, between 07:00 and 23:00 German time, at most one ordinary load
-  an hour (about 17 a day) plus spec 015's last-resort loads. New watches come
-  first, then free stays, then the longest unchecked. The trial (2026-12-30)
-  showed that faster loads are refused. A full check of a long period can
-  therefore take weeks (the third quarter with 7 and 14 nights for two rentals:
-  about 3 weeks). The user accepted this on 2026-12-31.
+  an hour (about 17 a day) plus spec 015's last-resort loads. The trial
+  (2026-12-30) showed that faster loads are refused. On fewo-direkt one
+  calendar load per rental a day covers every stay, so a full check takes a day
+  however long the period is. On the date picker the reader only opens it and
+  pages the months, which sends the site no data request (probe 2026-12-31).
+  Sites read per stay: new watches first, then free stays, then the longest
+  unchecked.
 - **Quiet hours** – no message from FR8–FR11, FR15 or FR17 between 22:00 and
   08:00 German time; it waits until 08:00.
 - **Privacy** – the site gets only the rental, dates and guest count. No
@@ -102,6 +109,10 @@ compares stays, not single days.
 - Booking or contacting an owner.
 - Holidays or events as a period ("around Easter").
 - Telling a booking apart from an owner blocking the days.
+- Picking dates on the page and pressing "Senden": it sends about ten data
+  requests, and on 2026-12-31 the site refused 8 of them.
+- The minimum stay: the calendar does not show it, so a stay the calendar shows
+  as free may be refused by its dated load. The dated load's answer wins.
 
 ## Acceptance criteria
 
@@ -122,11 +133,13 @@ compares stays, not single days.
   saved and the reply contains an example; "10/2027" still works.
 - **FR7** – Given an October watch for 7 nights, then it has 24 stays (arrival
   1 to 24 October); for September–October it has 54, including 28 September to
-  5 October.
+  5 October. Given a fewo-direkt calendar with 6–10 October booked and 500 € a
+  night elsewhere, then the stays arriving 1–10 October are not free, those
+  arriving 11–24 October are free at about 3,500 €, and the day needed one load.
 - **FR8** – Given 2 October for 7 nights was free, when the site now refuses it,
   then the chat gets one message naming that stay.
 - **FR9** – Given a stay was not free, when it is offered for 9,984 €, then the
-  message names the stay and that price.
+  message names the stay and that price; from the calendar it says "about".
 - **FR10** – Given five stays of one rental change within an hour, then the chat
   gets one message, at most 2 hours after the first.
 - **FR11** – Given a new watch, then the first full check sends one summary and
@@ -145,7 +158,8 @@ compares stays, not single days.
 - **FR18** – Given a link to an owner's own website, when a member answers
   "Oktober", then the bot says it needs exact dates for this site.
 - **Gentle** – Given 150 stays due on one site, then no two ordinary loads are
-  less than an hour apart, and none falls outside 07:00–23:00.
+  less than an hour apart, and none falls outside 07:00–23:00. Given two
+  fewo-direkt rentals with rough watches, then there are two loads a day.
 - **Quiet hours** – Given a change seen at 22:30, then its message goes out at
   08:00.
 

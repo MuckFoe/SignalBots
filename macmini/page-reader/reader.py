@@ -8,9 +8,14 @@ The bot names the browser (spec 015): "ordinary" (default) drives Chrome through
 "last_resort" through Patchright. Both open the installed Chrome the same way and run the same page
 logic; only the opener differs. No proxy, no account, no CAPTCHA solving.
 
-    POST /read     {"url": ..., "wait_for": [texts], "timeout": seconds, "browser": "ordinary" | "last_resort"}
+    POST /read     {"url": ..., "wait_for": [texts], "timeout": seconds, "browser": "ordinary" | "last_resort",
+                    "calendar_months": 0-24}
                    Authorization: Bearer <token>
                    -> {"outcome": "ok" | "refused" | "error", "refused_requests", "text", "seconds"}
+                      plus "calendar": [{"date", "state", "selectable", "price"}] or null when
+                      calendar_months > 0. Then, after the load, the reader opens the date picker and
+                      pages forward through the months (spec 011 calendar mode); it presses nothing
+                      else. Paging sends the site no data request; the calendar came with the load.
                    -> 429 {"error": "cap", "next_at": "<ISO>"} when the load would break a cap; nothing opens
     GET  /health   -> {"status": "ok"}
 
@@ -33,7 +38,8 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -98,6 +104,95 @@ def decline_cookies(page) -> None:
             continue
 
 
+# The date picker (spec 011 calendar mode). Opening it and paging its months sends the site no data
+# request (probe 2026-12-31): the whole calendar comes with the page load. "Senden" is never pressed:
+# it sends ~10 data requests and was refused.
+PICKER_OPEN = '[data-stid*="date-selector-input1"]'
+PICKER = '[role="dialog"]'
+PICKER_NEXT = 'button[data-stid="uitk-calendar-navigation-controls-next-button"]'
+CALENDAR_MAX_MONTHS = 24
+CALENDAR_STEP_SECONDS = 1.5  # a pause like a person's between month clicks
+
+MONTHS_DE = {name: number for number, name in enumerate(
+    ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
+     "November", "Dezember"), start=1)}
+DAY_LABEL = re.compile(r"(\d{1,2})\. (\w+) (\d{4})")
+PRICE = re.compile(r"(\d{1,3}(?:\.\d{3})*) ?€")  # a text of its own: "1.065 €"
+STATES = ("available", "unavailable", "am-unavailable", "pm-unavailable")
+
+
+class _DayParser(HTMLParser):
+    """Collects one dict per calendar day: the day's label, state, whether it can be picked, its text."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.days: list[dict] = []
+        self._day: dict | None = None
+        self._depth = 0  # open tags inside the current <td class="uitk-day">
+
+    def handle_starttag(self, tag, attrs) -> None:
+        attrs = dict(attrs)
+        classes = (attrs.get("class") or "").split()
+        if self._day is None:
+            if tag == "td" and "uitk-day" in classes and attrs.get("aria-hidden") != "true":
+                self._day, self._depth = {"label": "", "state": "", "selectable": False, "texts": []}, 1
+            return
+        self._depth += 1
+        if "uitk-day-button" in classes:
+            self._day["selectable"] = attrs.get("aria-disabled") == "false" and "uitk-day-selectable" in classes
+        if "uitk-day-aria-label" in classes:
+            self._day["label"] = attrs.get("aria-label") or ""
+        for name in classes:
+            if name.startswith("uitk-background-"):
+                self._day["state"] = name.removeprefix("uitk-background-")
+
+    def handle_endtag(self, tag) -> None:
+        if self._day is None:
+            return
+        self._depth -= 1
+        if self._depth == 0:
+            self.days.append(self._day)
+            self._day = None
+
+    def handle_data(self, data) -> None:
+        if self._day is not None:
+            self._day["texts"].append(data)
+
+
+def calendar_days(html: str) -> list[dict]:
+    """The days in one view of the date picker: [{"date", "state", "selectable", "price"}].
+
+    state is the site's own word: available, unavailable, am-unavailable or pm-unavailable. price is
+    the average a night in whole euros, shown only on days an arrival is possible, else None. Days
+    whose label or state can't be read are left out, so a changed page gives fewer days, never wrong ones.
+    """
+    parser = _DayParser()
+    parser.feed(html)
+    days = []
+    for day in parser.days:
+        match = DAY_LABEL.search(day["label"])
+        if not match or match.group(2) not in MONTHS_DE or day["state"] not in STATES:
+            continue
+        try:
+            when = date(int(match.group(3)), MONTHS_DE[match.group(2)], int(match.group(1)))
+        except ValueError:
+            continue
+        prices = [PRICE.fullmatch(text.replace("\xa0", " ").strip()) for text in day["texts"]]
+        price = next((match for match in prices if match), None)
+        days.append({"date": when.isoformat(), "state": day["state"], "selectable": day["selectable"],
+                     "price": int(price.group(1).replace(".", "")) if price else None})
+    return days
+
+
+def merge_calendar(views: list[list[dict]]) -> list[dict]:
+    """One entry per date, in date order. A day seen in two views keeps its first reading."""
+    merged: dict[str, dict] = {}
+    for view in views:
+        for day in view:
+            merged.setdefault(day["date"], day)
+    return [merged[key] for key in sorted(merged)]
+
+
 class ChromePage:
     """The few things read_page needs from a Playwright page."""
 
@@ -131,6 +226,30 @@ class ChromePage:
 
     def wait(self, seconds: float) -> None:
         self._page.wait_for_timeout(seconds * 1000)
+
+    def open_picker(self) -> bool:
+        field = self._page.locator(PICKER_OPEN).first
+        try:
+            field.click(timeout=5000)
+            self._page.locator(PICKER).first.wait_for(state="visible", timeout=5000)
+            return True
+        except Exception as exc:
+            logger.warning("Date picker did not open: %s", exc.__class__.__name__)
+            return False
+
+    def picker_html(self) -> str:
+        return self._page.locator(PICKER).first.inner_html(timeout=5000)
+
+    def next_month(self) -> bool:
+        button = self._page.locator(PICKER).first.locator(PICKER_NEXT).first
+        try:
+            if not button.is_enabled(timeout=2000):
+                return False
+            button.click(timeout=3000)
+            return True
+        except Exception as exc:
+            logger.info("No next month: %s", exc.__class__.__name__)
+            return False
 
 
 @contextmanager
@@ -194,21 +313,46 @@ def _load(page, url: str, wait_for: list[str], timeout: float) -> tuple[str, str
         waited += STEP_SECONDS
 
 
-def read_page(opener, url: str, wait_for: list[str], timeout: float) -> dict:
+def read_calendar(page, months: int) -> list[dict] | None:
+    """Opens the date picker and pages forward until `months` months are seen or there is no next
+    month. None if the picker can't be opened or shows no days. Nothing else is clicked."""
+    if not page.open_picker():
+        return None
+    views = [calendar_days(page.picker_html())]
+    while len({day["date"][:7] for view in views for day in view}) < months and not page.refused:
+        if not page.next_month():
+            break
+        page.wait(CALENDAR_STEP_SECONDS)
+        views.append(calendar_days(page.picker_html()))
+    days = merge_calendar(views)
+    return days or None
+
+
+def read_page(opener, url: str, wait_for: list[str], timeout: float, calendar_months: int = 0) -> dict:
+    """calendar_months > 0 also reads the date picker after a clear load (spec 011 calendar mode)."""
     started = time.monotonic()
     refused = 0
+    calendar = None
     try:
         with opener() as page:
             try:
                 outcome, text = _load(page, url, wait_for, timeout)
+                if outcome == "ok" and calendar_months:
+                    calendar = read_calendar(page, calendar_months)
+                    if page.refused:
+                        outcome, calendar = "refused", None
             finally:
                 refused = page.refused
     except Exception as exc:
         logger.warning("Load failed: %s", exc)
-        outcome, text = "error", ""
+        outcome, text, calendar = "error", "", None
     seconds = round(time.monotonic() - started, 1)
-    logger.info("%s: %s, %d refused requests, %d chars, %s s", url, outcome, refused, len(text), seconds)
-    return {"outcome": outcome, "refused_requests": refused, "text": text, "seconds": seconds}
+    logger.info("%s: %s, %d refused requests, %d chars, %s days, %s s", url, outcome, refused, len(text),
+                len(calendar) if calendar else 0, seconds)
+    answer = {"outcome": outcome, "refused_requests": refused, "text": text, "seconds": seconds}
+    if calendar_months:
+        answer["calendar"] = calendar
+    return answer
 
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -286,8 +430,8 @@ def claim_load(path: Path, site: str, browser: str, now: datetime) -> datetime |
     return next_at
 
 
-def _parse(raw: bytes) -> tuple[str, str, list[str], float] | None:
-    """(browser, url, wait_for, timeout), or None for a bad request."""
+def _parse(raw: bytes) -> tuple[str, str, list[str], float, int] | None:
+    """(browser, url, wait_for, timeout, calendar_months), or None for a bad request."""
     try:
         body = json.loads(raw)
     except ValueError:
@@ -302,7 +446,10 @@ def _parse(raw: bytes) -> tuple[str, str, list[str], float] | None:
     browser = body.get("browser", "ordinary")
     if not isinstance(browser, str) or browser not in BROWSERS:
         return None
-    return browser, body["url"], wait_for, float(timeout)
+    months = body.get("calendar_months", 0)
+    if isinstance(months, bool) or not isinstance(months, int) or not 0 <= months <= CALENDAR_MAX_MONTHS:
+        return None
+    return browser, body["url"], wait_for, float(timeout), months
 
 
 def make_server(host: str, port: int, token: str, opener=open_chrome,

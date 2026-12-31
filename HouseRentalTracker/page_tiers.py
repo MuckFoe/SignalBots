@@ -52,6 +52,7 @@ class StayAnswer:
     outcome: str                     # 'answered' | 'unclear' | 'refused' | 'failed' | 'postponed' | 'paused'
     total_price: float | None = None
     currency: str = "EUR"
+    price_estimated: bool = False        # total_price worked out from a calendar, not the site's total
     not_before: datetime | None = None   # for 'postponed'
 
 

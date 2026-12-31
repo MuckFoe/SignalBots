@@ -214,3 +214,56 @@ class LoaderTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def calendar(start, states, prices=None):
+    """Days from `start`, one per character: f = free with a price, n = free, no arrival, s = free,
+    selectable without a price, b = booked, a = am-unavailable, p = pm-unavailable."""
+    days = []
+    for n, code in enumerate(states):
+        state = {"f": "available", "n": "available", "s": "available", "b": "unavailable",
+                 "a": "am-unavailable", "p": "pm-unavailable"}[code]
+        days.append({"date": (start + timedelta(days=n)).isoformat(), "state": state,
+                     "selectable": code in "fsa", "price": (prices or 500) if code in "fa" else None})
+    return days
+
+
+class CalendarStayTest(unittest.TestCase):
+    """browser_sites.FewoDirekt.read_calendar: a stay from the date picker (spec 011 calendar mode)."""
+
+    START = date(2027, 10, 1)
+
+    def read(self, states, nights=3, offset=0, **kwargs):
+        days = calendar(self.START, states, **kwargs)
+        return browser_sites.FewoDirekt.read_calendar(days, self.START + timedelta(days=offset), nights)
+
+    def test_free_with_an_estimated_price(self):
+        answer = self.read("ffff", prices=1065)
+        self.assertEqual((answer.state, answer.outcome, answer.total_price, answer.price_estimated),
+                         ("free", "answered", 3195.0, True))
+
+    def test_nights_without_arrival_still_count_as_free(self):
+        self.assertEqual(self.read("fnnf").state, "free")
+
+    def test_a_booked_night_is_not_free(self):
+        self.assertEqual(self.read("ffbf").state, "not_free")
+        self.assertEqual(self.read("ffpf").state, "not_free")  # someone arrives on the third day
+
+    def test_arrival_that_cannot_be_picked_is_not_free(self):
+        self.assertEqual(self.read("nfff").state, "not_free")
+        self.assertEqual(self.read("bfff").state, "not_free")
+
+    def test_arrival_on_a_check_out_day_is_free(self):
+        self.assertEqual(self.read("afff").state, "free")
+
+    def test_departure_on_someone_s_arrival_day_is_free(self):
+        self.assertEqual(self.read("fffp").state, "free")
+        self.assertEqual(self.read("fffb").state, "not_free")
+
+    def test_no_price_or_missing_days_are_unknown(self):
+        self.assertEqual((self.read("sfff").state, self.read("sfff").outcome), ("unknown", "unclear"))
+        self.assertEqual(self.read("fff").state, "unknown")
+        self.assertEqual(browser_sites.FewoDirekt.read_calendar(None, self.START, 3).state, "unknown")
+
+    def test_reads_the_stay_at_its_own_dates(self):
+        self.assertEqual(self.read("bbffff", offset=2).state, "free")

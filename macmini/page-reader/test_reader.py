@@ -72,6 +72,9 @@ class FakePage:
     def wait(self, seconds):
         self.waited += seconds
 
+    def open_picker(self):
+        return False
+
 
 def opener(page):
     @contextmanager
@@ -158,6 +161,120 @@ class AllowedUrlTest(unittest.TestCase):
             self.assertFalse(reader.allowed_url(url), url)
 
 
+TESTDATA = Path(__file__).with_name("testdata") / "calendar"
+
+
+def view(name):
+    return (TESTDATA / name).read_text()
+
+
+class CalendarDaysTest(unittest.TestCase):
+    """The date picker's HTML as saved by the probe load of p5063037 on 2026-12-31."""
+
+    def test_free_days_with_a_price(self):
+        days = reader.calendar_days(view("oct-nov-2027.html"))
+        self.assertEqual(len(days), 61)
+        self.assertEqual((days[0]["date"], days[-1]["date"]), ("2027-10-01", "2027-11-30"))
+        self.assertEqual(days[0], {"date": "2027-10-01", "state": "available", "selectable": True, "price": 1065})
+        by_date = {day["date"]: day for day in days}
+        self.assertEqual(by_date["2027-11-08"]["price"], 926)
+
+    def test_unavailable_half_day_and_no_arrival(self):
+        by_date = {day["date"]: day for day in reader.calendar_days(view("jun-jul-2028.html"))}
+        self.assertEqual(by_date["2028-07-02"], {"date": "2028-07-02", "state": "available", "selectable": False,
+                                                 "price": None})
+        self.assertEqual(by_date["2028-07-03"]["state"], "pm-unavailable")
+        self.assertEqual((by_date["2028-07-04"]["state"], by_date["2028-07-04"]["selectable"]), ("unavailable", False))
+        self.assertEqual(by_date["2028-06-01"]["price"], None)  # selectable, no rates set yet
+
+    def test_unknown_or_missing_parts_are_left_out(self):
+        html = ('<td class="uitk-day"><div class="uitk-day-button" aria-disabled="true">'
+                '<div class="uitk-day-aria-label" aria-label="Montag, 3. Juli 2028"></div>'
+                '<div class="uitk-availability-background uitk-background-booked-ish">3</div></div></td>'
+                '<td class="uitk-day"><div class="uitk-day-aria-label" aria-label="Tag"></div>'
+                '<div class="uitk-availability-background uitk-background-available"></div></td>'
+                '<td class="uitk-day" aria-hidden="true"></td>')
+        self.assertEqual(reader.calendar_days(html), [])
+
+    def test_merge_keeps_one_day_each_in_order(self):
+        first = reader.calendar_days(view("jun-jul-2028.html"))
+        merged = reader.merge_calendar([first, reader.calendar_days(view("oct-nov-2027.html")), first])
+        self.assertEqual(len(merged), 61 + 61)
+        self.assertEqual(merged[0]["date"], "2027-10-01")
+
+
+class FakeCalendarPage(FakePage):
+    def __init__(self, views, opens=True, refuse_on_click=None, **kwargs):
+        super().__init__([FREE], **kwargs)
+        self.views, self.opens, self.refuse_on_click = list(views), opens, refuse_on_click
+        self.shown, self.clicks = 0, 0
+
+    def open_picker(self):
+        return self.opens
+
+    def picker_html(self):
+        return self.views[self.shown]
+
+    def next_month(self):
+        if self.shown + 1 >= len(self.views):
+            return False
+        self.clicks += 1
+        self.shown += 1
+        if self.refuse_on_click == self.clicks:
+            self.refused += 1
+        return True
+
+
+def two_months(year, first):
+    """A view of months first and first + 1 with one free day each."""
+    cells = "".join(
+        f'<td class="uitk-day"><div class="uitk-day-button uitk-day-selectable" aria-disabled="false">'
+        f'<div class="uitk-day-aria-label" aria-label="Freitag, 1. {name} {year}"></div>'
+        f'<div class="uitk-availability-background uitk-background-available">1</div>500&nbsp;€</div></td>'
+        for name in list(reader.MONTHS_DE)[first - 1:first + 1])
+    return cells
+
+
+class ReadCalendarTest(unittest.TestCase):
+    VIEWS = [two_months(2027, month) for month in range(1, 12)]  # Jan+Feb ... Nov+Dec
+
+    def read(self, page, months):
+        return reader.read_page(opener(page), URL, [FREE], 10, calendar_months=months)
+
+    def test_pages_until_enough_months(self):
+        page = FakeCalendarPage(self.VIEWS)
+        answer = self.read(page, 6)
+        self.assertEqual(answer["outcome"], "ok")
+        self.assertEqual([day["date"] for day in answer["calendar"]],
+                         [f"2027-{month:02d}-01" for month in range(1, 7)])
+        self.assertEqual(page.clicks, 4)
+        self.assertEqual(answer["calendar"][0]["price"], 500)
+
+    def test_stops_at_the_last_month(self):
+        page = FakeCalendarPage(self.VIEWS)
+        self.assertEqual(len(self.read(page, 24)["calendar"]), 12)
+        self.assertEqual(page.clicks, 10)
+
+    def test_no_calendar_unless_asked(self):
+        page = FakeCalendarPage(self.VIEWS)
+        self.assertNotIn("calendar", reader.read_page(opener(page), URL, [FREE], 10))
+        self.assertEqual(page.clicks, 0)
+
+    def test_picker_that_does_not_open_gives_no_calendar(self):
+        answer = self.read(FakeCalendarPage(self.VIEWS, opens=False), 6)
+        self.assertEqual((answer["outcome"], answer["calendar"]), ("ok", None))
+
+    def test_refusal_while_paging_stops_and_refuses(self):
+        page = FakeCalendarPage(self.VIEWS, refuse_on_click=2)
+        answer = self.read(page, 12)
+        self.assertEqual((answer["outcome"], answer["calendar"], page.clicks), ("refused", None, 2))
+
+    def test_refused_load_opens_no_picker(self):
+        page = FakeCalendarPage(self.VIEWS, status=429)
+        answer = self.read(page, 6)
+        self.assertEqual((answer["outcome"], answer["calendar"], page.clicks), ("refused", None, 0))
+
+
 class FakeButton:
     def __init__(self, page, name):
         self.page, self.name, self.first = page, name, self
@@ -240,6 +357,17 @@ class ServerTest(unittest.TestCase):
                      {"url": URL, "wait_for": "text"}, {"url": URL, "timeout": "long"}, {"url": URL, "timeout": True}):
             self.assertEqual(self.call(body=body)[0], 400, body)
         self.assertEqual(self.page.opened, [])
+
+    def test_calendar_months_must_be_0_to_24(self):
+        for months in (-1, 25, "6", True, 1.5):
+            body = {"url": URL, "wait_for": [FREE], "timeout": 10, "calendar_months": months}
+            self.assertEqual(self.call(body=body)[0], 400, months)
+        self.assertEqual(self.page.opened, [])
+
+    def test_calendar_is_in_the_answer_when_asked(self):
+        status, data = self.call(body={"url": URL, "wait_for": [FREE], "timeout": 10, "calendar_months": 3})
+        self.assertEqual((status, data["outcome"]), (200, "ok"))
+        self.assertIn("calendar", data)
 
     def test_unknown_path(self):
         self.assertEqual(self.call("GET", "/")[0], 404)

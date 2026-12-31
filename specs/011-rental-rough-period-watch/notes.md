@@ -98,8 +98,8 @@ and the nightly price as text (`926&nbsp;€`). Seen combinations (427 days):
 | background | button | aria-disabled | price | meaning |
 |---|---|---|---|---|
 | `available` | `uitk-day-selectable uitk-day-clickable` | false | yes (210) | free, arrival possible, average a night |
-| `available` | selectable | false | **no** (62: all of May and June 2028) | selectable without a price: probably no rates set yet. Unclear |
-| `available` | — | true | no (4: 28 Dec 2027, 29–30 Apr 2028) | **no arrival possible** (the grey days) |
+| `available` | selectable | false | **no** (62: most of May and June 2028, also 29 Dec 2027, 29–30 Apr 2028) | selectable without a price: probably no rates set yet. Unclear |
+| `available` | — | true | no (4: 29 Jun–2 Jul 2028, the days before the unavailable block) | **no arrival possible** (the grey days). Corrected 2026-12-31 by the parser: 28 Dec 2027 and 29–30 Apr 2028 are selectable, not grey |
 | `unavailable` | — | true | no (150: 4 Jul 2028 onwards) | booked, or **beyond the booking range**: everything from July 2028 is unavailable, so probably the range end, not bookings |
 | `pm-unavailable` | — | true | no (1: 3 Jul 2028) | half day: afternoon taken (start of the unavailable block). `am-unavailable` expected for the end of a booking |
 
@@ -142,6 +142,51 @@ whether `PropertyRatesDateSelectorQuery` is ever refused on its own.
   becomes one calendar load per house a day), and tasks 5, 6, 9, 10 re-cut.
 - `Wish`/`stays_for` (task 4) and the LLM client (task 7) stay as they are.
 
+
+## Decision: one calendar load per house a day (user, 2026-12-31)
+
+**Can a script press "Senden"?** Yes, the probe did (`button:has-text("Senden")`).
+The day clicks missed (wrong selector), so it re-sent the link's own dates. The
+problem was the site, not the click: a load sends ~23 GraphQL queries, all 200;
+"Senden" sent 8 more within half a minute, **all 429**. An LLM picking what to
+click would not help, because a refusal is not a missing button. "Senden" costs about
+as much as a second page load, so it is out of scope (spec).
+
+**What the user wants:** one visit per house. That already works for
+availability: one load = the whole calendar. Spec 011 now says (FR7, FR9,
+Gentle, out of scope):
+- fewo-direkt: one load per rental a day, with the calendar read; every stay of
+  every watch is worked out from it. A full check takes a day.
+- That load is a dated link for one stay (just became free, else the cheapest
+  free, else the earliest), so that stay gets the exact total from the page
+  text as before. Other prices are estimates (arrival day's average a night ×
+  nights), shown as "about".
+- The minimum stay is not in the calendar; the dated load's answer wins.
+
+**Done (2026-12-31):**
+- Reader: `"calendar_months": 1–24` in `/read`. After a clear load it opens the
+  picker, pages forward (1.5 s apart) until N months or no next month, and
+  returns `calendar` (date, state, selectable, price per day) or `null`. A
+  refused request while paging makes the answer `refused`. Parser
+  `reader.calendar_days`, test data `macmini/page-reader/testdata/calendar/`
+  (two probe views). All 13 probe views parse: 427 days, Oct 2027–Nov 2028,
+  matching the probe.
+- Bot: `browser_sites.FewoDirekt.read_calendar(days, check_in, nights)` →
+  `StayAnswer`, with `price_estimated=True` (new field in `page_tiers`). Free =
+  arrival selectable with a price, nights `available`, departure not
+  `unavailable`/`am-unavailable`. Missing day or no price → unknown.
+- Not deployed: the mini still runs the old reader.
+
+**Next:**
+1. Deploy the reader to the mini and do **one** live calendar load of the
+   Almhütte (p11203372) with a link from July 2027, to see a real booking
+   (August "kein Check-in möglich") in the calendar. Counts as that hour's
+   ordinary load.
+2. Re-cut tasks 5, 6, 9, 10: per rental a day, `next_stay` → "next rental";
+   store the calendar (a `calendar_days` table per URL and guests, or the
+   stays from it in `page_answers`); spec 007's exact-date watches read from
+   the same calendar.
+3. Still open: does the calendar depend on the guest count; paging back.
 
 ## What is left (2026-12-31)
 

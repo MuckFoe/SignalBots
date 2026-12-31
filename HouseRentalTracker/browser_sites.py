@@ -92,6 +92,32 @@ class FewoDirekt:
         return StayAnswer("free", "answered", total_price=_euro(price.group(0).removeprefix("Der aktuelle Preis beträgt ")))
 
     @staticmethod
+    def read_calendar(days: list[dict] | None, check_in: date, nights: int) -> StayAnswer:
+        """A stay from the date picker the page reader returns (spec 011 calendar mode).
+
+        Free: the arrival day can be picked and has a price, every night after it is available, and the
+        departure day is not taken in the morning. The price is an estimate: the arrival day's average
+        a night times the nights, without discounts or fees. A day missing from the calendar, or an
+        arrival day without a price (no rates set yet), gives unknown, never not free. The minimum stay
+        is not in the calendar, so a free stay may still be refused by a dated load.
+        """
+        by_date = {day.get("date"): day for day in days or []}
+        wanted = [check_in + timedelta(days=n) for n in range(nights + 1)]
+        if any(d.isoformat() not in by_date for d in wanted):
+            return StayAnswer("unknown", "unclear")
+        arrival, *stay_nights, departure = (by_date[d.isoformat()] for d in wanted)
+        if not arrival.get("selectable") or arrival.get("state") not in ("available", "am-unavailable"):
+            return StayAnswer("not_free", "answered")
+        if any(night.get("state") != "available" for night in stay_nights):
+            return StayAnswer("not_free", "answered")
+        if departure.get("state") in ("unavailable", "am-unavailable"):
+            return StayAnswer("not_free", "answered")
+        price = arrival.get("price")
+        if not isinstance(price, (int, float)) or isinstance(price, bool):
+            return StayAnswer("unknown", "unclear")
+        return StayAnswer("free", "answered", total_price=float(price * nights), price_estimated=True)
+
+    @staticmethod
     def facts(text: str) -> dict[str, Any]:
         """What the loaded page says about the house itself."""
         facts: dict[str, Any] = {}

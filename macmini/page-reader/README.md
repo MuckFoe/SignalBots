@@ -43,6 +43,20 @@ A Chrome window opens for a few seconds on each load. That is expected.
 
    It answers `{"status": "ok"}`. The log is `~/Library/Logs/page-reader.log`.
 
+### Calendar mode (spec 011)
+
+With `"calendar_months": N` (1–24) in the request, the reader also opens the
+page's date picker after a clear load and pages forward until it has seen N
+months, or there is no next month. The answer then has `"calendar"`: one entry
+per day, `{"date", "state", "selectable", "price"}`, or `null` if the picker
+did not open. `state` is the site's word (`available`, `unavailable`,
+`am-unavailable`, `pm-unavailable`); `price` is the average a night shown on
+days an arrival is possible. The calendar comes with the page load, so paging
+sends the site no data request. Nothing else is clicked: dates are not picked
+and "Senden" is never pressed (it sends ~10 data requests and was refused). The
+calendar starts at the link's check-in month. `testdata/calendar/` holds two
+views saved by the probe load of 2026-12-31.
+
 ### Tier 3: the last-resort browser (spec 015)
 
 The bot asks for `"browser": "last_resort"` only when a site has refused the
