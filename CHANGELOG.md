@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-31 – fewo-direkt: one watcher per house (operator only)
+
+### Under the hood
+
+- Spec 011: a fewo-direkt load covers every watch on the house, in every chat and trip, whatever
+  its guest count or way of writing the link (matched by the house number). One calendar per
+  house (`calendars.guests` = 0); a stay with another guest count than the load gets the answer
+  for its dates and its price as an estimate. No message to the chats.
+
 ## 2026-12-31 – Delete a group, with a backup for 90 days
 
 ### For the groups
