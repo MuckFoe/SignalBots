@@ -53,8 +53,10 @@ did not open. `state` is the site's word (`available`, `unavailable`,
 `am-unavailable`, `pm-unavailable`); `price` is the average a night shown on
 days an arrival is possible. The calendar comes with the page load, so paging
 sends the site no data request. Nothing else is clicked: dates are not picked
-and "Senden" is never pressed (it sends ~10 data requests and was refused). The
-calendar starts at the link's check-in month. `testdata/calendar/` holds two
+and "Senden" is never pressed (it sends ~10 data requests and was refused). With
+`"calendar_from": "YYYY-MM"` it first pages back to that month if the picker
+opened later (it opens at the link's check-in month); the answer then holds
+exactly the N months from there. `testdata/calendar/` holds two
 views saved by the probe load of 2026-12-31.
 
 ### Tier 3: the last-resort browser (spec 015)

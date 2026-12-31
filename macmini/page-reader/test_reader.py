@@ -209,10 +209,10 @@ class CalendarDaysTest(unittest.TestCase):
 
 
 class FakeCalendarPage(FakePage):
-    def __init__(self, views, opens=True, refuse_on_click=None, **kwargs):
+    def __init__(self, views, opens=True, refuse_on_click=None, shown=0, **kwargs):
         super().__init__([FREE], **kwargs)
         self.views, self.opens, self.refuse_on_click = list(views), opens, refuse_on_click
-        self.shown, self.clicks = 0, 0
+        self.shown, self.clicks, self.back = shown, 0, 0
 
     def open_picker(self):
         return self.opens
@@ -226,6 +226,15 @@ class FakeCalendarPage(FakePage):
         self.clicks += 1
         self.shown += 1
         if self.refuse_on_click == self.clicks:
+            self.refused += 1
+        return True
+
+    def previous_month(self):
+        if self.shown == 0:
+            return False
+        self.back += 1
+        self.shown -= 1
+        if self.refuse_on_click == -self.back:
             self.refused += 1
         return True
 
@@ -280,6 +289,29 @@ class ReadCalendarTest(unittest.TestCase):
         page = FakeCalendarPage(self.VIEWS, refuse_on_click=2)
         answer = self.read(page, 12)
         self.assertEqual((answer["outcome"], answer["calendar"], page.clicks), ("refused", None, 2))
+
+    def test_pages_back_to_calendar_from(self):
+        page = FakeCalendarPage(self.VIEWS, shown=6)  # the link opened at July
+        answer = reader.read_page(opener(page), URL, [FREE], 10, calendar_months=4, calendar_from="2027-04")
+        self.assertEqual(page.back, 3)
+        self.assertEqual([day["date"] for day in answer["calendar"]],
+                         ["2027-04-01", "2027-05-01", "2027-06-01", "2027-07-01"])
+
+    def test_calendar_from_before_the_first_month_stops_there(self):
+        page = FakeCalendarPage(self.VIEWS, shown=2)
+        answer = reader.read_page(opener(page), URL, [FREE], 10, calendar_months=3, calendar_from="2026-11")
+        self.assertEqual((page.back, answer["calendar"][0]["date"], len(answer["calendar"])), (2, "2027-01-01", 3))
+
+    def test_calendar_from_already_shown_needs_no_paging_back(self):
+        page = FakeCalendarPage(self.VIEWS, shown=3)
+        answer = reader.read_page(opener(page), URL, [FREE], 10, calendar_months=2, calendar_from="2027-05")
+        self.assertEqual((page.back, page.clicks), (0, 1))  # the view shows April and May; June is one click on
+        self.assertEqual([day["date"] for day in answer["calendar"]], ["2027-05-01", "2027-06-01"])
+
+    def test_refusal_while_paging_back_refuses(self):
+        page = FakeCalendarPage(self.VIEWS, shown=6, refuse_on_click=-1)
+        answer = reader.read_page(opener(page), URL, [FREE], 10, calendar_months=4, calendar_from="2027-01")
+        self.assertEqual((answer["outcome"], answer["calendar"], page.back), ("refused", None, 1))
 
     def test_refused_load_opens_no_picker(self):
         page = FakeCalendarPage(self.VIEWS, status=429)
@@ -374,6 +406,12 @@ class ServerTest(unittest.TestCase):
         for months in (-1, 25, "6", True, 1.5):
             body = {"url": URL, "wait_for": [FREE], "timeout": 10, "calendar_months": months}
             self.assertEqual(self.call(body=body)[0], 400, months)
+        self.assertEqual(self.page.opened, [])
+
+    def test_calendar_from_must_be_a_month(self):
+        for start in ("2027-13", "2027-7", "July", 202707, ""):
+            body = {"url": URL, "wait_for": [FREE], "timeout": 10, "calendar_months": 3, "calendar_from": start}
+            self.assertEqual(self.call(body=body)[0], 400, start)
         self.assertEqual(self.page.opened, [])
 
     def test_calendar_is_in_the_answer_when_asked(self):

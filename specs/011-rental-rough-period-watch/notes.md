@@ -234,6 +234,24 @@ listing has that link. Spec 016's `BACKUP` in `storage.py` (other session,
 uncommitted at the time) already names `calendars`, `page_answers` (unscoped)
 and `stay_changes` (children).
 
+## Task 6 (2026-12-31): code done, one live check open
+
+- Reader: `calendar_from` ("YYYY-MM") pages back with the picker's previous
+  button, then forward; the answer holds exactly `calendar_months` months from
+  there. A refusal while paging back makes the load `refused`.
+- Client: `load(..., calendar_months, calendar_from)`, `LoadResult.calendar`
+  (malformed days dropped); the HTTP timeout grows 2 s a month.
+- `FewoDirekt.calendar_request(stays)` (first month, months ≤ 24) and
+  `stay_answers(text, calendar, dated, stays)`: dated stay from the text (exact
+  total; not-free wording wins), the rest from the calendar; free text without a
+  price takes the calendar estimate; unclear text falls back to the calendar.
+- `page_tiers` is unchanged: task 10's tick passes the calendar arguments in
+  its `load_page` wrapper and keeps the calendar from the result, as it does
+  with the facts.
+- **Open:** the new reader is not on the mini yet, and one live load must show
+  that paging back sends no data request. The mini did not answer SSH or the
+  reader's port at 14:20–14:27 (router reachable).
+
 ## What is left (2026-12-31)
 
 tasks.md was written before spec 015 and the spec 007 watcher read fewo-direkt.

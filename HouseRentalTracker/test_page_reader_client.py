@@ -77,6 +77,22 @@ class LoadTest(unittest.TestCase):
         self.assertEqual(request["auth"], f"Bearer {TOKEN}")
         self.assertEqual(request["body"], {"url": URL, "wait_for": WAIT_FOR, "timeout": 20, "browser": "last_resort"})
 
+    def test_calendar_is_asked_for_and_passed_on(self):
+        days = [{"date": "2027-07-03", "state": "available", "selectable": True, "price": 600},
+                {"date": "2027-07-04"}, "junk"]
+        fake = self.serve(body={**reply("ok", "Deine Daten sind verfügbar"), "calendar": days})
+        result = load(URL, WAIT_FOR, "ordinary", calendar_months=6, calendar_from="2027-07")
+        self.assertEqual(result.calendar, days[:1])  # days without a state or not a dict are dropped
+        self.assertEqual((fake.requests[0]["body"]["calendar_months"], fake.requests[0]["body"]["calendar_from"]),
+                         (6, "2027-07"))
+
+    def test_no_calendar_unless_asked_and_null_stays_none(self):
+        fake = self.serve(body={**reply("ok", "x"), "calendar": None})
+        self.assertIsNone(load(URL, WAIT_FOR, "ordinary", calendar_months=3).calendar)
+        self.assertNotIn("calendar_from", fake.requests[0]["body"])
+        load(URL, WAIT_FOR, "ordinary")
+        self.assertNotIn("calendar_months", fake.requests[1]["body"])
+
     def test_refused_after_exactly_one_request(self):
         fake = self.serve(body=reply("refused", "Bot or not?"))
         result = load(URL, WAIT_FOR, "ordinary")

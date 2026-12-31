@@ -9,12 +9,13 @@ The bot names the browser (spec 015): "ordinary" (default) drives Chrome through
 logic; only the opener differs. No proxy, no account, no CAPTCHA solving.
 
     POST /read     {"url": ..., "wait_for": [texts], "timeout": seconds, "browser": "ordinary" | "last_resort",
-                    "calendar_months": 0-24}
+                    "calendar_months": 0-24, "calendar_from": "YYYY-MM" (optional)}
                    Authorization: Bearer <token>
                    -> {"outcome": "ok" | "refused" | "error", "refused_requests", "text", "seconds"}
                       plus "calendar": [{"date", "state", "selectable", "price"}] or null when
                       calendar_months > 0. Then, after the load, the reader opens the date picker and
-                      pages forward through the months (spec 011 calendar mode); it presses nothing
+                      pages back to calendar_from if needed, then forward through the months
+                      (spec 011 calendar mode); it presses nothing
                       else. Paging sends the site no data request; the calendar came with the load.
                    -> 429 {"error": "cap", "next_at": "<ISO>"} when the load would break a cap; nothing opens
     GET  /health   -> {"status": "ok"}
@@ -110,6 +111,7 @@ def decline_cookies(page) -> None:
 PICKER_OPEN = '[data-stid*="date-selector-input1"]'
 PICKER = '[role="dialog"]'
 PICKER_NEXT = 'button[data-stid="uitk-calendar-navigation-controls-next-button"]'
+PICKER_PREVIOUS = 'button[data-stid="uitk-calendar-navigation-controls-previous-button"]'
 CALENDAR_MAX_MONTHS = 24
 CALENDAR_STEP_SECONDS = 1.5  # a pause like a person's between month clicks
 
@@ -241,14 +243,20 @@ class ChromePage:
         return self._page.locator(PICKER).first.inner_html(timeout=5000)
 
     def next_month(self) -> bool:
-        button = self._page.locator(PICKER).first.locator(PICKER_NEXT).first
+        return self._page_month(PICKER_NEXT)
+
+    def previous_month(self) -> bool:
+        return self._page_month(PICKER_PREVIOUS)
+
+    def _page_month(self, selector: str) -> bool:
+        button = self._page.locator(PICKER).first.locator(selector).first
         try:
             if not button.is_enabled(timeout=2000):
                 return False
             button.click(timeout=3000)
             return True
         except Exception as exc:
-            logger.info("No next month: %s", exc.__class__.__name__)
+            logger.info("No more months that way: %s", exc.__class__.__name__)
             return False
 
 
@@ -315,24 +323,44 @@ def _load(page, url: str, wait_for: list[str], timeout: float) -> tuple[str, str
         waited += STEP_SECONDS
 
 
-def read_calendar(page, months: int) -> list[dict] | None:
-    """Opens the date picker and pages forward until `months` months are seen or there is no next
-    month. None if the picker can't be opened or shows no days. Nothing else is clicked."""
+def _first_month(view: list[dict]) -> str | None:
+    return min((day["date"][:7] for day in view), default=None)
+
+
+def read_calendar(page, months: int, start: str | None = None) -> list[dict] | None:
+    """Opens the date picker, pages back to month `start` ("YYYY-MM") if the picker opened later,
+    then forward until `months` months from there are seen or there is no next month. Returns the
+    days from `start` on. None if the picker can't be opened or shows no days. Nothing else is
+    clicked; paging sends the site no data request (the calendar came with the load)."""
     page.decline_cookies()  # the banner covers the date field (live load 2026-12-31 11:20)
     page.wait(SETTLE_SECONDS)
     if not page.open_picker():
         return None
     views = [calendar_days(page.picker_html())]
-    while len({day["date"][:7] for view in views for day in view}) < months and not page.refused:
+    back = 0
+    while start and (_first_month(views[-1]) or "") > start and back < CALENDAR_MAX_MONTHS and not page.refused:
+        if not page.previous_month():
+            break
+        back += 1
+        page.wait(CALENDAR_STEP_SECONDS)
+        views.append(calendar_days(page.picker_html()))
+
+    def seen() -> int:
+        return len({day["date"][:7] for view in views for day in view if not start or day["date"][:7] >= start})
+
+    while seen() < months and not page.refused:
         if not page.next_month():
             break
         page.wait(CALENDAR_STEP_SECONDS)
         views.append(calendar_days(page.picker_html()))
-    days = merge_calendar(views)
+    days = [day for day in merge_calendar(views) if not start or day["date"][:7] >= start]
+    wanted = sorted({day["date"][:7] for day in days})[:months]  # a view shows two months: no more than asked
+    days = [day for day in days if day["date"][:7] in wanted]
     return days or None
 
 
-def read_page(opener, url: str, wait_for: list[str], timeout: float, calendar_months: int = 0) -> dict:
+def read_page(opener, url: str, wait_for: list[str], timeout: float, calendar_months: int = 0,
+              calendar_from: str | None = None) -> dict:
     """calendar_months > 0 also reads the date picker after a clear load (spec 011 calendar mode)."""
     started = time.monotonic()
     refused = 0
@@ -342,7 +370,7 @@ def read_page(opener, url: str, wait_for: list[str], timeout: float, calendar_mo
             try:
                 outcome, text = _load(page, url, wait_for, timeout)
                 if outcome == "ok" and calendar_months:
-                    calendar = read_calendar(page, calendar_months)
+                    calendar = read_calendar(page, calendar_months, calendar_from)
                     if page.refused:
                         outcome, calendar = "refused", None
             finally:
@@ -434,8 +462,11 @@ def claim_load(path: Path, site: str, browser: str, now: datetime) -> datetime |
     return next_at
 
 
-def _parse(raw: bytes) -> tuple[str, str, list[str], float, int] | None:
-    """(browser, url, wait_for, timeout, calendar_months), or None for a bad request."""
+MONTH = re.compile(r"20\d\d-(0[1-9]|1[0-2])")
+
+
+def _parse(raw: bytes) -> tuple[str, str, list[str], float, int, str | None] | None:
+    """(browser, url, wait_for, timeout, calendar_months, calendar_from), or None for a bad request."""
     try:
         body = json.loads(raw)
     except ValueError:
@@ -453,7 +484,10 @@ def _parse(raw: bytes) -> tuple[str, str, list[str], float, int] | None:
     months = body.get("calendar_months", 0)
     if isinstance(months, bool) or not isinstance(months, int) or not 0 <= months <= CALENDAR_MAX_MONTHS:
         return None
-    return browser, body["url"], wait_for, float(timeout), months
+    start = body.get("calendar_from")
+    if start is not None and not (isinstance(start, str) and MONTH.fullmatch(start)):
+        return None
+    return browser, body["url"], wait_for, float(timeout), months, start
 
 
 def make_server(host: str, port: int, token: str, opener=open_chrome,

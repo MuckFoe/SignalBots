@@ -295,3 +295,68 @@ class LiveCalendarTest(unittest.TestCase):
     def test_two_weeks_into_a_booking_and_a_sunday_arrival_are_not_free(self):
         self.assertEqual(self.read(2027, 7, 17, 14).state, "not_free")
         self.assertEqual(self.read(2027, 10, 3, 7).state, "not_free")
+
+
+class OneLoadTest(unittest.TestCase):
+    """Spec 011 task 6: every stay's answer from one load (FewoDirekt.stay_answers, calendar_request)."""
+
+    site = browser_sites.FewoDirekt()
+
+    def october(self):
+        import period
+        states = "fffff" + "bbbbb" + "f" * 21 + "f"  # 1-5 free, 6-10 booked, 11 Oct - 1 Nov free
+        return calendar(date(2027, 10, 1), states, prices=500), period.stays_for(date(2027, 10, 1),
+                                                                               date(2027, 10, 31), (7,))
+
+    def test_fr7_october_from_one_calendar(self):
+        days, stays = self.october()
+        self.assertEqual(len(stays), 24)
+        answers = self.site.stay_answers(None, days, None, stays)
+        not_free = [s[0].day for s, a in answers.items() if a.state == "not_free"]
+        free = {s[0].day: a.total_price for s, a in answers.items() if a.state == "free"}
+        self.assertEqual(not_free, list(range(1, 11)))
+        self.assertEqual(sorted(free), list(range(11, 25)))
+        self.assertEqual(set(free.values()), {3500.0})
+        self.assertTrue(all(a.price_estimated for a in answers.values() if a.state == "free"))
+
+    def test_fr12_dated_stay_gets_the_exact_total(self):
+        stay = (date(2027, 7, 3), 7)
+        days = calendar(date(2027, 7, 3), "ffffffff", prices=600)
+        answer = self.site.stay_answers(FREE, days, stay, [stay, (date(2027, 7, 4), 3)])
+        self.assertEqual((answer[stay].state, answer[stay].total_price, answer[stay].price_estimated),
+                         ("free", 4228, False))
+
+    def test_other_offers_and_old_price_are_never_the_total(self):
+        self.assertIn("5.846\xa0€", FREE)  # "Der alte Preis war 5.846 €" and a discount line on the same page
+        self.assertEqual(self.site.read_text(FREE, date(2027, 7, 3), 7).total_price, 4228)
+
+    def test_text_not_free_beats_a_free_calendar(self):
+        stay = (date(2027, 8, 21), 14)
+        days = calendar(date(2027, 8, 21), "f" * 15)
+        self.assertEqual(self.site.stay_answers(NO_CHECK_IN, days, stay, [stay])[stay].state, "not_free")
+        minimum = "Deine Daten sind verfügbar\nMindestaufenthalt: 14 Nächte"
+        self.assertEqual(self.site.stay_answers(minimum, days, stay, [stay])[stay].state, "not_free")
+
+    def test_unclear_text_falls_back_to_the_calendar(self):
+        stay = (date(2027, 7, 3), 7)
+        days = calendar(date(2027, 7, 3), "ffffffff", prices=600)
+        answer = self.site.stay_answers("Zum Hauptinhalt springen", days, stay, [stay])[stay]
+        self.assertEqual((answer.state, answer.total_price, answer.price_estimated), ("free", 4200.0, True))
+
+    def test_free_text_without_a_price_takes_the_calendar_estimate(self):
+        stay = (date(2027, 7, 3), 7)
+        days = calendar(date(2027, 7, 3), "ffffffff", prices=600)
+        answer = self.site.stay_answers("Deine Daten sind verfügbar", days, stay, [stay])[stay]
+        self.assertEqual((answer.state, answer.total_price, answer.price_estimated), ("free", 4200.0, True))
+
+    def test_fr13_no_calendar_answers_only_the_dated_stay(self):
+        stay, other = (date(2027, 7, 3), 7), (date(2027, 7, 10), 7)
+        answers = self.site.stay_answers(FREE, None, stay, [stay, other])
+        self.assertEqual((answers[stay].state, answers[other].state, answers[other].outcome),
+                         ("free", "unknown", "unclear"))
+
+    def test_calendar_request_covers_every_stay(self):
+        stays = [(date(2027, 7, 3), 7), (date(2027, 9, 25), 14)]  # the last one leaves on 9 October
+        self.assertEqual(self.site.calendar_request(stays), ("2027-07", 4))
+        self.assertEqual(self.site.calendar_request([(date(2027, 1, 30), 7), (date(2029, 6, 1), 7)]), ("2027-01", 24))
+        self.assertIsNone(self.site.calendar_request([]))

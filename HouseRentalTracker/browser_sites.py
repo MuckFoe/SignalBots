@@ -117,6 +117,43 @@ class FewoDirekt:
             return StayAnswer("unknown", "unclear")
         return StayAnswer("free", "answered", total_price=float(price * nights), price_estimated=True)
 
+    CALENDAR_MAX_MONTHS = 24  # the page reader's limit
+
+    @classmethod
+    def calendar_request(cls, stays: Iterable[tuple[date, int]]) -> tuple[str, int] | None:
+        """(first month "YYYY-MM", number of months) covering every stay's arrival and departure,
+        at most 24 months; None without stays. Stays past the 24 months stay unknown."""
+        stays = list(stays)
+        if not stays:
+            return None
+        first = min(check_in for check_in, _ in stays)
+        last = max(check_in + timedelta(days=nights) for check_in, nights in stays)
+        months = (last.year - first.year) * 12 + last.month - first.month + 1
+        return f"{first.year:04d}-{first.month:02d}", min(months, cls.CALENDAR_MAX_MONTHS)
+
+    def stay_answers(self, text: str | None, calendar: list[dict] | None, dated: tuple[date, int] | None,
+                     stays: Iterable[tuple[date, int]]) -> dict[tuple[date, int], StayAnswer]:
+        """Every stay's answer from one load (spec 011 FR7): the dated stay from the page text, the
+        others from the calendar. The text wins for its stay: its total is exact, and a not-free
+        wording (no arrival, minimum stay) beats a calendar that shows the days free."""
+        answers = {}
+        for check_in, nights in stays:
+            from_calendar = self.read_calendar(calendar, check_in, nights)
+            if text is not None and dated == (check_in, nights):
+                answers[(check_in, nights)] = self._text_over_calendar(self.read_text(text, check_in, nights),
+                                                                       from_calendar)
+            else:
+                answers[(check_in, nights)] = from_calendar
+        return answers
+
+    @staticmethod
+    def _text_over_calendar(from_text: StayAnswer, from_calendar: StayAnswer) -> StayAnswer:
+        if from_text.state == "unknown":
+            return from_calendar
+        if from_text.state == "free" and from_text.total_price is None and from_calendar.state == "free":
+            return from_calendar  # free by both; only the calendar has a price (an estimate)
+        return from_text
+
     @staticmethod
     def facts(text: str) -> dict[str, Any]:
         """What the loaded page says about the house itself."""
