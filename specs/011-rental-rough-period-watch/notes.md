@@ -277,6 +277,16 @@ Beyond the re-cut:
   nightly poller would still treat a rough row as one stay over the whole
   period (task 17); no rough watch can be created before task 13.
 
+## For task 12 (from spec 016, 2026-12-31)
+
+After a chat is restored (spec 016), `baseline_at` comes back set, but
+`page_answers` and `calendars` are not in the backup (shared rows). So the first
+calendar load after a restore must be a silent new baseline, not a burst of
+"free again" messages. `storage.read_before_restore(scope_id, <time of the last
+read or baseline>)` (spec 016) says when that applies. `stay_changes` is
+restored with its untold rows marked as told through `watch_store.mark_sent`:
+keep that function.
+
 ## What is left (2026-12-31)
 
 tasks.md was written before spec 015 and the spec 007 watcher read fewo-direkt.
