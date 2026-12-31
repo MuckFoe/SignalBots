@@ -127,3 +127,81 @@ class StaysForFR7(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeLlm:
+    def __init__(self, reply):
+        self.reply, self.calls = reply, []
+
+    def complete(self, messages):
+        self.calls.append(messages)
+        return self.reply
+
+
+def model(**fields):
+    import json
+    base = {"understood": True, "year": None, "month_from": None, "month_to": None, "part": None,
+            "lengths": [], "check_in": None, "check_out": None}
+    return json.dumps({**base, **fields})
+
+
+class FreeTextTest(unittest.TestCase):
+    """Spec 011 task 8: free text through the local LLM (fake); Python works out the dates."""
+
+    def test_fr4_quarter_with_one_to_two_weeks(self):
+        llm = FakeLlm(model(month_from=7, month_to=9, lengths=[7, 14]))
+        wish = read_wish("irgendwann im dritten Quartal, ein bis zwei Wochen", TODAY, llm)
+        self.assertEqual(wish, Wish(date(2027, 7, 1), date(2027, 9, 30), (7, 14), False))
+        self.assertEqual(len(llm.calls), 1)
+        self.assertIn(TODAY.isoformat(), llm.calls[0][0]["content"])
+
+    def test_fr1_exact_date_for_a_week(self):
+        llm = FakeLlm(model(check_in="2027-10-02", lengths=[7]))
+        self.assertEqual(read_wish("2. Oktober für eine Woche", TODAY, llm),
+                         Wish(date(2027, 10, 2), date(2027, 10, 9), (7,), True))
+
+    def test_part_of_a_month_and_the_next_time_round(self):
+        llm = FakeLlm(model(month_from=10, month_to=10, part="late"))
+        self.assertEqual(read_wish("so gegen Ende Oktober vielleicht", TODAY, llm),
+                         Wish(date(2027, 10, 21), date(2027, 10, 31), (), False))
+
+    def test_months_across_the_new_year(self):
+        llm = FakeLlm(model(month_from=12, month_to=1, lengths=[7]))
+        wish = read_wish("über den Jahreswechsel, eine Woche", TODAY, llm)
+        self.assertEqual((wish.start, wish.end), (date(2026, 12, 28), date(2027, 1, 31)))  # running: from today
+
+    def test_fr6_invalid_answers_give_none(self):
+        for reply in (None, "", "{not json", model(understood=False, month_from=10, month_to=10),
+                      model(month_from=13, month_to=13), model(month_from=10, month_to=10, lengths=[45]),
+                      model(month_from=10, month_to=10, year=TODAY.year - 1),
+                      model(check_in="2026-01-01", lengths=[7]), model(check_in="2027-10-02", check_out="2027-12-02"),
+                      model(month_from=9, month_to=10, part="late"), model(month_from=10, month_to=10, lengths=["7"]),
+                      model(month_from=10, month_to=10, lengths=[1, 2, 3, 4]), "[1, 2]"):
+            self.assertIsNone(read_wish("irgendwann mal im Herbst halt", TODAY, FakeLlm(reply)), reply)
+
+    def test_rules_text_never_calls_the_model(self):
+        llm = FakeLlm(model(month_from=1, month_to=1))
+        self.assertEqual(read_wish("Oktober", TODAY, llm), Wish(date(2027, 10, 1), date(2027, 10, 31), (), False))
+        self.assertEqual(read_lengths("4 oder 7 Nächte", llm), (4, 7))
+        self.assertEqual(llm.calls, [])
+
+    def test_without_a_client_free_text_gives_none(self):
+        self.assertIsNone(read_wish("irgendwann im dritten Quartal", TODAY))
+
+    def test_lengths_alone_through_the_model(self):
+        self.assertEqual(read_lengths("so ein bis zwei Wochen", FakeLlm(model(lengths=[14, 7])), TODAY), (7, 14))
+        self.assertIsNone(read_lengths("keine Ahnung", FakeLlm(model(understood=False)), TODAY))
+
+    def test_wake_model_ignores_fakes_and_never_blocks(self):
+        import period
+        period.wake_model(FakeLlm("x"))  # not an LlmClient: nothing happens
+
+    def test_real_client_gets_the_schema_no_thinking_and_20_seconds(self):
+        import llm_extract
+        from unittest import mock
+        client = llm_extract.LlmClient("http://mini:11434/v1", "m", 90)
+        with mock.patch.object(client, "complete", return_value=model(month_from=7, month_to=9)) as call:
+            read_wish("irgendwann im dritten Quartal", TODAY, client)
+        kwargs = call.call_args.kwargs
+        self.assertEqual((kwargs["name"], kwargs["timeout"], kwargs["reasoning"]), ("stay_wish", 20, "none"))
+        self.assertEqual(kwargs["schema"]["required"][0], "understood")

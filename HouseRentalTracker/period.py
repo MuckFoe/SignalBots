@@ -1,8 +1,9 @@
 """Spec 011: a rough period ("Ende Oktober", "Q3", "Sept–Okt") or exact dates, and the lengths
 of stay ("4 oder 7 Nächte", "ein bis zwei Wochen"), read by rules; and the exact stays of a period.
 
-Only text the rules fully understand gives an answer. Anything else returns None, so the caller
-can ask the local LLM (task 8) or ask again.
+The rules come first. Only text they don't fully understand goes to the local LLM, when a client
+is given (task 8): it fills fixed fields and Python works out the dates. Anything not valid gives
+None, so the caller asks again with an example (FR6).
 """
 from __future__ import annotations
 
@@ -88,7 +89,7 @@ def _take_lengths(text: str) -> tuple[list[int], str]:
     return nights, _LENGTH_GROUP.sub(" ", text)
 
 
-def read_lengths(text: str) -> tuple[int, ...] | None:
+def _rules_lengths(text: str) -> tuple[int, ...] | None:
     """FR3: one to three lengths of 1-30 nights, or None."""
     text = _normal(text)
     nights, rest = _take_lengths(text)
@@ -172,7 +173,7 @@ def _exact(text: str, today: date) -> Wish | None:
     return Wish(start, end, ((end - start).days,) if end > start else (), True)
 
 
-def read_wish(text: str, today: date) -> Wish | None:
+def _rules_wish(text: str, today: date) -> Wish | None:
     """FR2, FR3: a rough period or exact ISO dates, with lengths if the text names them."""
     text = _normal(text)
     nights, rest = _take_lengths(text)
@@ -201,3 +202,144 @@ def stays_for(start: date, end: date, lengths) -> list[tuple[date, int]]:
             stays.append((arrival, nights))
             arrival += timedelta(days=1)
     return sorted(stays)
+
+
+# --- free text through the local LLM (spec 011 FR4, FR6; task 8) --------------------------------
+
+LLM_TIMEOUT_SECONDS = 20  # the router waits 30 s for a reply
+_PART_VALUES = ("early", "mid", "late")
+
+WISH_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["understood", "year", "month_from", "month_to", "part", "lengths", "check_in", "check_out"],
+    "properties": {
+        "understood": {"type": "boolean"},
+        "year": {"type": ["integer", "null"]},
+        "month_from": {"type": ["integer", "null"]},
+        "month_to": {"type": ["integer", "null"]},
+        "part": {"type": ["string", "null"], "enum": [*_PART_VALUES, None]},
+        "lengths": {"type": "array", "items": {"type": "integer"}},
+        "check_in": {"type": ["string", "null"]},
+        "check_out": {"type": ["string", "null"]},
+    },
+}
+
+_WISH_PROMPT = """You read when a group wants to rent a holiday house. Today is {today}.
+Fill the JSON fields from the message. Do not work out dates yourself beyond what it says.
+- A rough period: month_from and month_to (1-12; the same month twice for one month; a quarter is
+  its three months, e.g. "drittes Quartal" = 7 to 9), part = "early" (Anfang), "mid" (Mitte) or
+  "late" (Ende) only for one month, else null; year only if the message names one, else null.
+- Exact dates: check_in (and check_out if named) as YYYY-MM-DD; month fields null.
+- lengths: the stay lengths in nights the message names ("eine Woche" = 7, "ein bis zwei Wochen" =
+  7 and 14, "4 oder 7 Nächte" = 4 and 7); [] if none.
+- understood = false if the message names no period or dates.
+Examples: "irgendwann im dritten Quartal, ein bis zwei Wochen" -> month_from 7, month_to 9, lengths
+[7, 14]. "2. Oktober für eine Woche" -> check_in of the next 2 October, lengths [7]."""
+
+
+def _ask_model(client, text: str, today: date) -> dict | None:
+    import json
+
+    import llm_extract
+
+    messages = [{"role": "system", "content": _WISH_PROMPT.format(today=today.isoformat())},
+                {"role": "user", "content": text}]
+    if isinstance(client, llm_extract.LlmClient):
+        raw = client.complete(messages, schema=WISH_SCHEMA, name="stay_wish", timeout=LLM_TIMEOUT_SECONDS,
+                              reasoning="none")
+    else:  # a test fake: complete(messages)
+        raw = client.complete(messages)
+    if not raw:
+        return None
+    try:
+        found = json.loads(raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```"))
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) and found.get("understood") is True else None
+
+
+def _int(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _wish_from_model(found: dict, today: date) -> Wish | None:
+    """Python works out and checks every date; anything outside the spec's limits gives None (FR6)."""
+    raw_lengths = found.get("lengths") or []
+    if not isinstance(raw_lengths, list) or any(_int(n) is None for n in raw_lengths):
+        return None
+    lengths = _valid_lengths(list(raw_lengths)) if raw_lengths else ()
+    if lengths is None:
+        return None
+    if found.get("check_in"):
+        try:
+            start = date.fromisoformat(str(found["check_in"]))
+            end = date.fromisoformat(str(found["check_out"])) if found.get("check_out") else None
+        except ValueError:
+            return None
+        if start < today:
+            return None
+        if end is None and len(lengths) == 1:
+            end = start + timedelta(days=lengths[0])
+        if end is None:
+            return Wish(start, start, (), True)
+        nights = (end - start).days
+        if not 1 <= nights <= MAX_NIGHTS:
+            return None
+        return Wish(start, end, (nights,), True)
+    first, last, year = _int(found.get("month_from")), _int(found.get("month_to")), found.get("year")
+    if first is None or last is None or not (1 <= first <= 12 and 1 <= last <= 12):
+        return None
+    if year is not None and (_int(year) is None or year < today.year):
+        return None
+    part = found.get("part")
+    if part is not None and (part not in _PART_VALUES or first != last):
+        return None
+    later = 0 if last >= first else 1
+
+    def build(y):
+        if first == last:
+            return _part_span(y, first, part)
+        return date(y, first, 1), _last(y + later, last)
+
+    span = _resolve(build, year, today, min(lengths) if lengths else DEFAULT_NIGHTS)
+    if span is None:
+        return None
+    return Wish(span[0], span[1], lengths, False)
+
+
+def read_wish(text: str, today: date, client=None) -> Wish | None:
+    """FR1, FR2, FR4, FR6: the rules first; only when they give nothing, the local LLM (if a client
+    is given). Python works out the dates from the model's fields."""
+    wish = _rules_wish(text, today)
+    if wish is not None or client is None:
+        return wish
+    found = _ask_model(client, text, today)
+    return _wish_from_model(found, today) if found else None
+
+
+def read_lengths(text: str, client=None, today: date | None = None) -> tuple[int, ...] | None:
+    """FR3: the lengths alone (the dialogue's lengths step): the rules first, then the LLM."""
+    lengths = _rules_lengths(text)
+    if lengths is not None or client is None:
+        return lengths
+    found = _ask_model(client, text, today or date.today())
+    if not found or not isinstance(found.get("lengths"), list) or any(_int(n) is None for n in found["lengths"]):
+        return None
+    return _valid_lengths(list(found["lengths"])) if found["lengths"] else None
+
+
+def wake_model(client) -> None:
+    """Starts loading the model in the background when an add begins: a cold start takes about
+    24 s, longer than the router waits. Never blocks and never raises."""
+    import threading
+
+    import llm_extract
+
+    if not isinstance(client, llm_extract.LlmClient):
+        return
+
+    def ping():
+        client.complete([{"role": "user", "content": "ok"}], schema=None, timeout=120, reasoning="none")
+
+    threading.Thread(target=ping, name="wake-llm", daemon=True).start()

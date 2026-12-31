@@ -298,6 +298,17 @@ from `availabilityCheck` only: `isAvailable` true = free at `ppnEur` × nights
 `test_check_stay.py` (9 tests). Not wired into a loop yet: HomeToGo rough
 watches need the per-stay picker (old `next_stay` order) in task 17.
 
+## Task 8 done (2026-12-31)
+
+`period.read_wish(text, today, client=None)` and `read_lengths(text, client=None,
+today=None)`: the rules first; with a client, text they don't understand goes
+to the model in the fixed schema `WISH_SCHEMA` (name `stay_wish`, 20 s, no
+thinking). Python builds and checks the dates (`_wish_from_model`): months
+1–12, part only for one month, no past year or past check-in, lengths 1–30 and
+at most 3, exact stays 1–30 nights, a running period from today as the rules do.
+`wake_model(client)` pings the model in a background thread. 10 tests with a
+fake LLM in `test_period.py`. The dialogue (task 13) passes `llm_extract.get_client()`.
+
 ## What is left (2026-12-31)
 
 tasks.md was written before spec 015 and the spec 007 watcher read fewo-direkt.
