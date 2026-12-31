@@ -104,8 +104,12 @@ availability changes.
   `drive from <city>`. The place is looked up with Nominatim and the drive with
   the public OSRM server. If a rental has no coordinates, its last known drive
   time is kept.
-- **FR11** — Charts: `overview chart` (total prices), `overview chart night`
-  (price per night), `history <name> chart`.
+- **FR11** — Charts *(changed 2026-12-31)*: `stats` comes with both price
+  charts (total and per night), `history <name>` with the rental's price chart
+  once it has two entries. There are no separate chart commands; the old ones
+  (`overview chart`, `overview chart night`, `history <name> chart`) give the
+  same replies. The expense bot's `stats` likewise comes with all its charts
+  (your payments, balances, who paid, biggest expenses).
 - **FR12** — Data lives in `rentals.db` only. The rental bot never reads chore
   data.
 - **FR13** — In a group, a message the bot does not understand, or one with no
@@ -163,7 +167,8 @@ availability changes.
   group A reads none of group B's rentals.
 - **FR9** — `remove Haus am See` removes it from `overview`.
 - **FR10** — `drive from München` changes the drive time at the next check.
-- **FR11** — `overview chart` in a group with prices returns an image.
+- **FR11** — `stats` in a group with prices returns text plus two images; the
+  help names no chart commands.
 - **FR12** — Deleting `chores.db` has no effect on the rental bot.
 - **FR13** — "bis später" in a rental group gets no reply. "?" gets the help.
 - **FR14** — After a check that read 4 bedrooms where the file said 3, the file

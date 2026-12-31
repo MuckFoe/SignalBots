@@ -42,10 +42,13 @@ group, and help and the tutorial.
   and per chore), `group stats chore <name>`, and `admin stats` (chore count,
   completions, action counts, top chores, recent actions). One-time chores that
   count in stats are grouped under "one-time chores".
-- **FR8** — Charts: `my stats chart`, `group stats people`,
-  `group stats chores`, `group stats matrix`, and `group stats all` (all in one
-  image). A chart is sent as an image with the text. With too little data, the
-  bot says so.
+- **FR8** — Charts *(changed 2026-12-31)*: every stats reply comes with its
+  chart, sent as an image with the text: `my stats` (and `my stats chore
+  <name>`) your chores, `group stats` all group charts in one image (people,
+  chores, matrix), `group stats chore <name>` who did it. There are no separate
+  chart commands; the old ones (`my stats chart`, `group stats people`,
+  `… chores`, `… matrix`, `… all`) give the same reply. With too little data
+  the text comes alone.
 - **FR9** — `admin reset group` returns a 6-digit code. Only the same sender,
   within 10 minutes, can confirm with `admin reset group confirm <code>`, which
   deletes the group's chores, history, reminders, admins and settings.
@@ -82,8 +85,8 @@ group, and help and the tutorial.
   evaluated in London time.
 - **FR7** — After Anna completes bins twice, `group stats chore bins` shows
   "Anna: 2x".
-- **FR8** — `group stats all` in a group with completions returns text plus one
-  PNG.
+- **FR8** — `group stats` in a group with completions returns text plus one
+  PNG; so do `my stats` and `group stats all`. The help names no chart commands.
 - **FR9** — A confirm code sent by a different member returns "Reset not
   confirmed", and the chores stay.
 - **FR10** — `tutorial 9` returns the "Admins and moving the group" topic.

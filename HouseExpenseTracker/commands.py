@@ -10,8 +10,6 @@ from dialogue_utils import STALE_STEP, append_usage_tip, mobile_blocks, parse_st
 from money import format_money, parse_amount, split_with_multipliers
 from stats_charts import (
     balance_chart,
-    balance_chart_kind,
-    balance_chart_kinds,
     paid_chart,
     personal_paid_chart,
     top_expenses_chart,
@@ -62,8 +60,7 @@ TEXT = {
             "- 🤝 settlements\n"
             "- 💰 total\n"
             "- 💱 currency <code>, e.g. currency EUR\n"
-            "- 📊 stats\n"
-            "- 📈 balances chart · stats chart\n"
+            "- 📊 stats (with charts)\n"
             "🔧 Admin: admin help"
         ),
         "setup_choose_language": (
@@ -159,12 +156,6 @@ TEXT = {
         "user_stats_header": "📊 Your expense stats:",
         "user_stats_line": "- paid: {paid_count} expense(s), {paid_total}\n- shared in: {shared_count} expense(s)\n- settlements: {settlements}\n- balance: {balance}",
         "user_stats_empty": "No activity yet. Try: join, then spent 20 coffee",
-        "chart_empty": "📈 Not enough data for a chart yet.",
-        "chart_unknown": "📈 Unknown chart. Try: balances chart, balances chart paid or balances chart top",
-        "chart_suggest_balances": "💡 Also available:\n• balances chart paid\n• balances chart top",
-        "chart_suggest_paid": "💡 Also available:\n• balances chart\n• balances chart top",
-        "chart_suggest_top": "💡 Also available:\n• balances chart\n• balances chart paid",
-        "chart_suggest_stats": "💡 Group charts:\n• balances chart\n• balances chart paid\n• balances chart top",
     },
     "de": {
         "help": (
@@ -187,8 +178,7 @@ TEXT = {
             "- 🤝 zahlungen\n"
             "- 💰 gesamt\n"
             "- 💱 währung <Code>, z.B. währung EUR\n"
-            "- 📊 statistik\n"
-            "- 📈 bilanz diagramm · statistik diagramm\n"
+            "- 📊 statistik (mit Diagrammen)\n"
             "🔧 Admin: admin hilfe"
         ),
         "setup_choose_language": (
@@ -284,12 +274,6 @@ TEXT = {
         "user_stats_header": "📊 Deine Statistik:",
         "user_stats_line": "- bezahlt: {paid_count} Ausgabe(n), {paid_total}\n- beteiligt an: {shared_count} Ausgabe(n)\n- Rückzahlungen: {settlements}\n- Saldo: {balance}",
         "user_stats_empty": "Noch keine Aktivität. Probier: beitreten, dann ausgegeben 20 Kaffee",
-        "chart_empty": "📈 Für ein Diagramm gibt es noch nicht genug Daten.",
-        "chart_unknown": "📈 Dieses Diagramm gibt es nicht. Probier: bilanz diagramm, bilanz diagramm bezahlt oder bilanz diagramm top",
-        "chart_suggest_balances": "💡 Außerdem:\n• bilanz diagramm bezahlt\n• bilanz diagramm top",
-        "chart_suggest_paid": "💡 Außerdem:\n• bilanz diagramm\n• bilanz diagramm top",
-        "chart_suggest_top": "💡 Außerdem:\n• bilanz diagramm\n• bilanz diagramm bezahlt",
-        "chart_suggest_stats": "💡 Gruppendiagramme:\n• bilanz diagramm\n• bilanz diagramm bezahlt\n• bilanz diagramm top",
     },
 }
 
@@ -479,73 +463,29 @@ def _chart_reply(reply: str, attachments: list[str]) -> dict:
     return {"reply": reply, "attachments": attachments}
 
 
-def _expense_balance_chart(
-    storage: Storage,
-    scope_id: str,
-    language: str,
-    kind: str | None,
-) -> str | dict:
-    currency = storage.get_currency(scope_id)
-    members = storage.list_members(scope_id)
-    if not members:
-        return text_for(storage, scope_id, "members_empty")
-
-    normalized = balance_chart_kind(kind, language)
-    if kind and normalized not in {"balances", "paid", "top"}:
-        return text_for(storage, scope_id, "chart_unknown")
-
-    caption = text_for(storage, scope_id, "balances_header")
-    if normalized == "paid":
-        paid_totals = storage.member_paid_totals(scope_id)
-        rows = [
-            (storage.display_name(scope_id, member["sender"]), paid_totals.get(member["sender"], 0))
-            for member in members
-            if paid_totals.get(member["sender"], 0) > 0
-        ]
-        rows.sort(key=lambda item: item[1], reverse=True)
-        chart = paid_chart(rows[:12], currency, language)
-        hint = text_for(storage, scope_id, "chart_suggest_paid")
-    elif normalized == "top":
-        expenses = storage.list_expenses(scope_id, limit=12)
-        rows = [(row["description"], int(row["amount_cents"])) for row in expenses]
-        chart = top_expenses_chart(rows, currency, language)
-        hint = text_for(storage, scope_id, "chart_suggest_top")
-    else:
-        balances = storage.compute_balances(scope_id)
-        rows = [
-            (storage.display_name(scope_id, member["sender"]), balances.get(member["sender"], 0))
-            for member in members
-        ]
-        chart = balance_chart(rows, currency, language)
-        hint = text_for(storage, scope_id, "chart_suggest_balances")
-
-    if not chart:
-        return mobile_blocks(caption, text_for(storage, scope_id, "chart_empty"))
-    return _chart_reply(mobile_blocks(caption, hint), [chart])
-
-
-def _expense_stats_chart(
-    storage: Storage,
-    scope_id: str,
-    sender: str,
-    language: str,
-) -> str | dict:
+def _expense_stats(storage: Storage, scope_id: str, sender: str, language: str) -> str | dict:
+    """Your stats with every chart: what you paid, the group's balances, who paid how much and the
+    biggest expenses. There are no separate chart commands (2026-12-31)."""
     reply = _format_user_stats(storage, scope_id, sender, language)
-    if reply == text_for(storage, scope_id, "user_stats_empty"):
-        return reply
     currency = storage.get_currency(scope_id)
-    expenses = [
-        row
-        for row in storage.list_expenses(scope_id, limit=50)
-        if row["paid_by"] == sender
-    ]
+    expenses = [row for row in storage.list_expenses(scope_id, limit=50) if row["paid_by"] == sender]
     expenses.sort(key=lambda row: int(row["amount_cents"]), reverse=True)
-    rows = [(row["description"], int(row["amount_cents"])) for row in expenses[:12]]
-    chart = personal_paid_chart(rows, currency, language)
-    hint = text_for(storage, scope_id, "chart_suggest_stats")
-    if not chart:
-        return mobile_blocks(reply, text_for(storage, scope_id, "chart_empty"))
-    return _chart_reply(mobile_blocks(reply, hint), [chart])
+    charts = [personal_paid_chart([(row["description"], int(row["amount_cents"])) for row in expenses[:12]],
+                                  currency, language)]
+    members = storage.list_members(scope_id)
+    if members:
+        balances = storage.compute_balances(scope_id)
+        charts.append(balance_chart(
+            [(storage.display_name(scope_id, m["sender"]), balances.get(m["sender"], 0)) for m in members],
+            currency, language))
+        paid_totals = storage.member_paid_totals(scope_id)
+        paid = sorted(((storage.display_name(scope_id, m["sender"]), paid_totals.get(m["sender"], 0))
+                       for m in members if paid_totals.get(m["sender"], 0) > 0), key=lambda item: item[1], reverse=True)
+        charts.append(paid_chart(paid[:12], currency, language))
+        top = [(row["description"], int(row["amount_cents"])) for row in storage.list_expenses(scope_id, limit=12)]
+        charts.append(top_expenses_chart(top, currency, language))
+    charts = [chart for chart in charts if chart]
+    return _chart_reply(reply, charts) if charts else reply
 
 
 def _expense_step_prompt(storage: Storage, scope_id: str, sender: str, language: str) -> str:
@@ -1183,17 +1123,13 @@ def handle_command(
         return text_for(storage, scope_id, "help")
 
     if command_lowered in {"stats", "statistik", "my stats", "meine statistik"}:
-        return _format_user_stats(storage, scope_id, sender, language)
+        return _expense_stats(storage, scope_id, sender, language)
 
-    chart_base, wants_chart, chart_kind = parse_chart_command(command_lowered)
-    if wants_chart:
-        if chart_base in {"balances", "bilanz", "balance", "schulden"}:
-            member_prompt = _ensure_member_or_prompt(storage, scope_id, sender, language)
-            if member_prompt is not None:
-                return member_prompt
-            return _expense_balance_chart(storage, scope_id, language, chart_kind)
-        if chart_base in {"stats", "statistik", "my stats", "meine statistik"}:
-            return _expense_stats_chart(storage, scope_id, sender, language)
+    # The old chart commands ("bilanz diagramm", "statistik diagramm top", …) give the stats with every chart.
+    chart_base, wants_chart, _ = parse_chart_command(command_lowered)
+    if wants_chart and chart_base in {"balances", "bilanz", "balance", "schulden", "stats", "statistik",
+                                      "my stats", "meine statistik"}:
+        return _expense_stats(storage, scope_id, sender, language)
 
     language_request = _language_from_command(command_text)
     if language_request is not None:

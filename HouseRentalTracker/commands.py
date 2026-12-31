@@ -26,7 +26,7 @@ from scrapers import ScraperRegistry
 from storage import Storage
 from chart_parse import parse_chart_command, parse_history_chart
 from dialogue_utils import STALE_STEP, append_usage_tip, mobile_blocks, parse_stale_response, stale_prompt_text
-from stats_charts import listing_history_chart, listing_price_chart, overview_chart_kinds
+from stats_charts import listing_history_chart, listing_price_chart
 from utils import (
     format_availability,
     format_date,
@@ -71,8 +71,7 @@ TEXT = {
             "- 🌐 add website <domain>\n"
             "- 🚗 drive from <city>\n"
             "- 🔍 check  (check all rentals now)\n"
-            "- 📊 stats\n"
-            "- 📈 overview chart · overview chart night · history <name> chart\n"
+            "- 📊 stats (with charts)\n"
             "🔧 Admin: admin help"
         ),
         "setup_choose_language": (
@@ -180,11 +179,6 @@ TEXT = {
         "user_stats_header": "📊 Your rental stats:",
         "user_stats_line": "- rentals you added: {added}\n- rentals in this group: {total}",
         "user_stats_empty": "You have not added any rentals yet. Try: add <link>",
-        "chart_empty": "📈 Not enough data for a chart yet.",
-        "chart_unknown": "📈 Unknown chart. Try: overview chart or overview chart night",
-        "chart_suggest_overview": "💡 Also available:\n• overview chart night\n• history <name> chart",
-        "chart_suggest_night": "💡 Also available:\n• overview chart\n• history <name> chart",
-        "chart_suggest_history": "💡 Also available:\n• overview chart\n• overview chart night",
     },
     "de": {
         "help": (
@@ -201,8 +195,7 @@ TEXT = {
             "- 🌐 webseite hinzufügen <Domain>\n"
             "- 🚗 fahrt von <Stadt>\n"
             "- 🔍 prüfen  (alle Unterkünfte jetzt prüfen)\n"
-            "- 📊 statistik\n"
-            "- 📈 übersicht diagramm · übersicht diagramm nacht · verlauf <Name> diagramm\n"
+            "- 📊 statistik (mit Diagrammen)\n"
             "🔧 Admin: admin hilfe"
         ),
         "setup_choose_language": (
@@ -310,11 +303,6 @@ TEXT = {
         "user_stats_header": "📊 Deine Statistik:",
         "user_stats_line": "- von dir hinzugefügt: {added}\n- Unterkünfte in dieser Gruppe: {total}",
         "user_stats_empty": "Du hast noch keine Unterkunft hinzugefügt. Probier: hinzufügen <Link>",
-        "chart_empty": "📈 Für ein Diagramm gibt es noch nicht genug Daten.",
-        "chart_unknown": "📈 Dieses Diagramm gibt es nicht. Probier: übersicht diagramm oder übersicht diagramm nacht",
-        "chart_suggest_overview": "💡 Außerdem:\n• übersicht diagramm nacht\n• verlauf <Name> diagramm",
-        "chart_suggest_night": "💡 Außerdem:\n• übersicht diagramm\n• verlauf <Name> diagramm",
-        "chart_suggest_history": "💡 Außerdem:\n• übersicht diagramm\n• übersicht diagramm nacht",
     },
 }
 
@@ -357,37 +345,37 @@ def _listing_dicts(rows) -> list[dict]:
     return [dict(row) for row in rows]
 
 
-def _rental_overview_chart(storage: Storage, scope_id: str, language: str, kind: str | None) -> str | dict:
+def _rental_stats(storage: Storage, scope_id: str, sender: str, language: str) -> str | dict:
+    """Your stats with the group's price charts (total and per night). There are no separate chart
+    commands (2026-12-31)."""
+    reply = _format_user_stats(storage, scope_id, sender, language)
     rows = _listing_dicts(storage.list_listings(scope_id))
-    if not rows:
-        return _text(language, "overview_empty")
-
-    normalized = (kind or "total").lower()
-    if kind and normalized not in overview_chart_kinds(language):
-        return _text(language, "chart_unknown")
-
-    caption = _text(language, "overview_header")
-    chart = listing_price_chart(kind, rows, language)
-    if normalized in {"night", "nacht", "nights", "naechte", "nächte"}:
-        hint = _text(language, "chart_suggest_night")
-    else:
-        hint = _text(language, "chart_suggest_overview")
-
-    if not chart:
-        return mobile_blocks(caption, _text(language, "chart_empty"))
-    return _chart_reply(mobile_blocks(caption, hint), [chart])
+    charts = [listing_price_chart(kind, rows, language) for kind in (None, "night")] if rows else []
+    charts = [chart for chart in charts if chart]
+    return _chart_reply(reply, charts) if charts else reply
 
 
-def _rental_history_chart(storage: Storage, scope_id: str, language: str, label: str) -> str | dict:
-    rows = storage.listing_history(scope_id, label, limit=20)
+def _rental_history(storage: Storage, scope_id: str, language: str, label: str) -> str | dict:
+    """A rental's history with its price chart."""
+    rows = storage.listing_history(scope_id, label)
     if not rows:
         return _text(language, "history_empty", label=label)
-    caption = _text(language, "history_header", label=label)
-    chart = listing_history_chart(label, rows, language)
-    hint = _text(language, "chart_suggest_history")
-    if not chart:
-        return mobile_blocks(caption, _text(language, "chart_empty"))
-    return _chart_reply(mobile_blocks(caption, hint), [chart])
+    lines = [_text(language, "history_header", label=label)]
+    for idx, row in enumerate(rows, start=1):
+        snapshot = json.loads(row["snapshot_json"])
+        lines.append(
+            _text(
+                language,
+                "history_line",
+                idx=idx,
+                changed_at=row["changed_at"],
+                availability=format_availability(snapshot.get("available"), language),
+                night_price=format_money(snapshot.get("price_per_night"), snapshot.get("currency", "EUR"), language),
+                total_price=format_money(snapshot.get("total_price"), snapshot.get("currency", "EUR"), language),
+            )
+        )
+    chart = listing_history_chart(label, storage.listing_history(scope_id, label, limit=20), language)
+    return _chart_reply("\n".join(lines), [chart]) if chart else "\n".join(lines)
 
 
 def _listing_step_prompt(
@@ -1178,18 +1166,20 @@ def handle_command(
         )
 
     if command_lowered in {"stats", "statistik", "my stats", "meine statistik"}:
-        return _format_user_stats(storage, scope_id, sender, language)
+        return _rental_stats(storage, scope_id, sender, language)
 
+    # The old chart commands give the reply that now always carries the charts.
     history_label, wants_history_chart = parse_history_chart(command_lowered)
     if wants_history_chart and history_label:
-        return _rental_history_chart(storage, scope_id, language, history_label)
+        rest = command_text[len("verlauf "):]  # "history " is as long; keep the name as written
+        start = rest.lower().find(history_label)
+        label = rest[start:start + len(history_label)] if start >= 0 else history_label
+        return _rental_history(storage, scope_id, language, label)
 
-    chart_base, wants_chart, chart_kind = parse_chart_command(command_lowered)
-    if wants_chart:
-        if chart_base in {"overview", "übersicht", "liste", "list", "status"}:
-            return _rental_overview_chart(storage, scope_id, language, chart_kind)
-        if chart_base in {"stats", "statistik", "my stats", "meine statistik"}:
-            return _rental_overview_chart(storage, scope_id, language, chart_kind)
+    chart_base, wants_chart, _ = parse_chart_command(command_lowered)
+    if wants_chart and chart_base in {"overview", "übersicht", "liste", "list", "status",
+                                      "stats", "statistik", "my stats", "meine statistik"}:
+        return _rental_stats(storage, scope_id, sender, language)
 
     bare_usage_key = _BARE_COMMAND_USAGE.get(" ".join(command_lowered.split()))
     if bare_usage_key:
@@ -1216,24 +1206,7 @@ def handle_command(
         label = command_text.split(" ", 1)[1].strip()
         if not label:
             return _text(language, "usage_history")
-        rows = storage.listing_history(scope_id, label)
-        if not rows:
-            return _text(language, "history_empty", label=label)
-        lines = [_text(language, "history_header", label=label)]
-        for idx, row in enumerate(rows, start=1):
-            snapshot = json.loads(row["snapshot_json"])
-            lines.append(
-                _text(
-                    language,
-                    "history_line",
-                    idx=idx,
-                    changed_at=row["changed_at"],
-                    availability=format_availability(snapshot.get("available"), language),
-                    night_price=format_money(snapshot.get("price_per_night"), snapshot.get("currency", "EUR"), language),
-                    total_price=format_money(snapshot.get("total_price"), snapshot.get("currency", "EUR"), language),
-                )
-            )
-        return "\n".join(lines)
+        return _rental_history(storage, scope_id, language, label)
 
     if command_lowered in {"websites", "webseiten", "sites"}:
         lines = [_text(language, "websites_header")]

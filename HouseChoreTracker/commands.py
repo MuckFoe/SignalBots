@@ -162,9 +162,7 @@ TEXT = {
             "• my stats\n"
             "• group stats\n"
             "• group stats chore <name>\n"
-            "• group stats people / chores / matrix\n"
-            "• group stats all  (all charts in one image)\n"
-            "• my stats chart"
+            "Every statistic comes with its charts."
         ),
         "stats_chart_empty": "📈 Not enough data for a chart yet.",
         "stats_chart_unknown": (
@@ -619,9 +617,7 @@ TEXT = {
             "• meine statistik\n"
             "• gruppen statistik\n"
             "• gruppen statistik aufgabe <Name>\n"
-            "• gruppen statistik leute / aufgaben / matrix\n"
-            "• gruppen statistik alle  (alle Diagramme in einem Bild)\n"
-            "• meine statistik diagramm"
+            "Jede Statistik kommt mit ihren Diagrammen."
         ),
         "stats_chart_empty": "📈 Für ein Diagramm gibt es noch nicht genug Daten.",
         "stats_chart_unknown": (
@@ -4397,8 +4393,9 @@ def handle_command(
             return _text(language, "stats_usage")
 
         chore_name = parsed_stats.get("chore_name")
-        wants_chart = parsed_stats["wants_chart"]
-        chart_kind = parsed_stats.get("chart_kind")
+        # Every statistic comes with its charts; a chart word or kind after it is not needed (2026-12-31).
+        wants_chart = True
+        chart_kind = None if chore_name else "all"
 
         if parsed_stats["scope"] == "user":
             if chore_name:
@@ -4429,7 +4426,6 @@ def handle_command(
                 chart = user_stats_chart(_labeled_chore_rows(by_chore, language), language)
                 if chart:
                     return _stats_reply(reply, [chart])
-                return mobile_blocks(reply, _text(language, "stats_chart_empty"))
             return reply
 
         # group stats
@@ -4465,9 +4461,7 @@ def handle_command(
             chore_rows = storage.task_stats(scope_id)
 
         if wants_chart:
-            kind = chart_kind or ("people" if chore_name else "people")
-            if chart_kind and chart_kind.lower() not in group_chart_kinds(language):
-                return mobile_blocks(reply, _text(language, "stats_chart_unknown"))
+            kind = chart_kind or "people"
             chart = group_stats_chart(
                 kind,
                 user_totals,
@@ -4476,17 +4470,7 @@ def handle_command(
                 language,
             )
             if chart:
-                hint = ""
-                if not chore_name and (chart_kind or "people").lower() in {
-                    "people",
-                    "leute",
-                    "wer",
-                    "users",
-                    "mitglieder",
-                }:
-                    hint = _text(language, "stats_chart_suggest_group")
-                return _stats_reply(mobile_blocks(reply, hint) if hint else reply, [chart])
-            return mobile_blocks(reply, _text(language, "stats_chart_empty"))
+                return _stats_reply(reply, [chart])
         return reply
 
     if command_lowered in {"stats", "statistik"}:

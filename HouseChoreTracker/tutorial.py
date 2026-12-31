@@ -122,8 +122,7 @@ TOPICS = {
             "   my stats  – what you have done\n"
             "   group stats  – who did how much\n"
             "   group stats chore bins  – one chore only\n"
-            "   group stats all  – all charts in one image\n"
-            "   my stats chart  – your numbers as a chart",
+            "   Every statistic comes with its charts.",
         ),
         (
             "Admins and moving the group",
@@ -237,8 +236,7 @@ TOPICS = {
             "   meine statistik  – was du erledigt hast\n"
             "   gruppen statistik  – wer wie viel gemacht hat\n"
             "   gruppen statistik aufgabe Müll  – nur eine Aufgabe\n"
-            "   gruppen statistik alle  – alle Diagramme in einem Bild\n"
-            "   meine statistik diagramm  – deine Zahlen als Diagramm",
+            "   Jede Statistik kommt mit ihren Diagrammen.",
         ),
         (
             "Admins und Gruppenumzug",
