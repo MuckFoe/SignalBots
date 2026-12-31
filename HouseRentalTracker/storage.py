@@ -15,6 +15,7 @@ import requirement_llm
 import requirement_store
 import scope_migration
 import trip_store
+import watch_store
 
 _IN_SCOPE = "scope_id = ?"
 
@@ -291,6 +292,7 @@ class Storage:
             trip_store.ensure_schema(conn)
             requirement_store.ensure_schema(conn)
             page_store.ensure_schema(conn)
+            watch_store.ensure_schema(conn)
             requirement_llm.ensure_schema(conn)
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS pending_add_trips ("
@@ -602,7 +604,7 @@ class Storage:
             row = conn.execute(
                 """
                 SELECT step, url, label, check_in, check_out, guests, adapter_id,
-                       previous_step, expires_at, last_activity_at
+                       previous_step, expires_at, last_activity_at, kind, lengths
                 FROM pending_listing_adds
                 WHERE scope_id = ? AND requested_by = ?
                 """,
@@ -622,7 +624,12 @@ class Storage:
         guests: int = 2,
         adapter_id: str = "",
         ttl_minutes: int | None = None,
+        kind: str | None = None,
+        lengths: str | None = None,
     ) -> None:
+        """kind and lengths (spec 011) change only when given, so the older steps keep them."""
+        if kind is not None and kind not in watch_store.KINDS:
+            raise ValueError(f"unknown kind {kind!r}")
         ttl = ttl_minutes if ttl_minutes is not None else self._dialogue_ttl()
         with self._connect() as conn:
             conn.execute(
@@ -630,11 +637,13 @@ class Storage:
                 UPDATE pending_listing_adds
                 SET step = ?, url = ?, label = ?, check_in = ?, check_out = ?,
                     guests = ?, adapter_id = ?,
+                    kind = COALESCE(?, kind), lengths = COALESCE(?, lengths),
                     expires_at = datetime('now', '+' || ? || ' minutes'),
                     last_activity_at = datetime('now')
                 WHERE scope_id = ? AND requested_by = ?
                 """,
-                (step, url, label, check_in, check_out, guests, adapter_id, ttl, scope_id, requested_by),
+                (step, url, label, check_in, check_out, guests, adapter_id, kind, lengths, ttl, scope_id,
+                 requested_by),
             )
             conn.commit()
 
@@ -659,8 +668,11 @@ class Storage:
         drive_minutes: int | None,
         drive_km: float | None,
         added_by: str = "",
+        lengths: tuple[int, ...] = (),
     ) -> bool:
+        """An exact watch, or with `lengths` a rough one: check_in/check_out are then the period (spec 011)."""
         now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+
         try:
             with self._connect() as conn:
                 conn.execute(
@@ -690,6 +702,8 @@ class Storage:
                     + (added_by.strip(),),
                 )
                 listing_id = conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+                if lengths:
+                    watch_store.make_rough(conn, listing_id, lengths)
                 conn.execute(
                     "INSERT INTO listing_changes (listing_id, changed_at, snapshot_json) VALUES (?, ?, ?)",
                     (listing_id, now, json.dumps(self._snapshot_dict(result, drive_minutes, drive_km))),
@@ -705,6 +719,7 @@ class Storage:
             return False
         with self._connect() as conn:
             conn.execute("DELETE FROM listing_changes WHERE listing_id = ?", (row["id"],))
+            watch_store.forget_listing(conn, row["id"], row["url"])
             listing_facts.delete_file(conn, scope_id, row["id"])
             conn.execute("DELETE FROM trip_listings WHERE listing_id = ?", (row["id"],))
             conn.execute("DELETE FROM trip_check_state WHERE listing_id = ?", (row["id"],))
@@ -936,21 +951,62 @@ class Storage:
         return answer
 
     def save_page_answer(self, url: str, check_in: str, nights: int, guests: int, state: str,
-                         total_price: float | None, currency: str, facts: dict, read_at: datetime) -> None:
-        """Store a read; clears a pending on-demand question for that stay."""
+                         total_price: float | None, currency: str, facts: dict, read_at: datetime,
+                         price_estimated: bool = False) -> None:
+        """Store a read; clears a pending on-demand question for that stay and its count of tries."""
         with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO page_answers (url, check_in, nights, guests, state, total_price, currency, facts,
-                                          read_at, asked_scope, asked_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)
+                                          read_at, asked_scope, asked_at, price_estimated, tries)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 0)
                 ON CONFLICT (url, check_in, nights, guests) DO UPDATE SET
                     state = excluded.state, total_price = excluded.total_price, currency = excluded.currency,
-                    facts = excluded.facts, read_at = excluded.read_at, asked_scope = NULL, asked_at = NULL
+                    facts = excluded.facts, read_at = excluded.read_at, asked_scope = NULL, asked_at = NULL,
+                    price_estimated = excluded.price_estimated, tries = 0
                 """,
                 (url, check_in, nights, guests, state, total_price, currency, json.dumps(facts),
-                 _utc_iso(read_at)),
+                 _utc_iso(read_at), 1 if price_estimated else 0),
             )
+
+    def count_page_try(self, url: str, check_in: str, nights: int, guests: int) -> None:
+        """A load that gave this stay no answer (spec 011 FR11: tried 3 times holds nothing up)."""
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO page_answers (url, check_in, nights, guests, tries) VALUES (?, ?, ?, ?, 1)
+                ON CONFLICT (url, check_in, nights, guests) DO UPDATE SET tries = tries + 1
+                """,
+                (url, check_in, nights, guests),
+            )
+
+    # --- spec 011: calendars and stay changes (watch_store) ---
+
+    def save_calendar(self, url: str, guests: int, days: list[dict], read_at: datetime) -> None:
+        with self._connect() as conn:
+            watch_store.save_calendar(conn, url, guests, days, read_at)
+
+    def get_calendar(self, url: str, guests: int) -> tuple[list[dict], str | None]:
+        with self._connect() as conn:
+            return watch_store.get_calendar(conn, url, guests)
+
+    def add_stay_change(self, listing_id: int, check_in: str, nights: int, new_state: str,
+                        total_price: float | None, price_estimated: bool, seen_at: datetime) -> None:
+        with self._connect() as conn:
+            watch_store.add_change(conn, listing_id, check_in, nights, new_state, total_price, price_estimated,
+                                   seen_at)
+
+    def unsent_stay_changes(self, listing_id: int) -> list[dict]:
+        with self._connect() as conn:
+            return watch_store.unsent_changes(conn, listing_id)
+
+    def mark_stay_changes_sent(self, change_ids: list[int], sent_at: datetime) -> None:
+        with self._connect() as conn:
+            watch_store.mark_sent(conn, change_ids, sent_at)
+
+    def drop_stay_changes(self, change_ids: list[int]) -> None:
+        with self._connect() as conn:
+            watch_store.drop_changes(conn, change_ids)
 
     def ask_page_answer(self, url: str, check_in: str, nights: int, guests: int, scope_id: str,
                         at: datetime) -> None:

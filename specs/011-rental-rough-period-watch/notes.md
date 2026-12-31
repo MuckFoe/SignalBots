@@ -223,6 +223,17 @@ reader, so the ledger counts from 11:51. `ok`, **0 refused requests**, 11.4 s,
   free, 17–31 Jul (14 n) not free, 3–10 Oct (Sunday) not free. Tests in
   `test_browser_sites.LiveCalendarTest`.
 
+## Task 5 done (2026-12-31)
+
+`watch_store.py` (schema and functions) with thin `Storage` methods;
+`test_stays_storage.py` (9 tests). Beyond the plan: `listings.ended_at` (FR17),
+and `update_pending_listing_add` changes `kind`/`lengths` only when given, so
+older dialogue steps keep them. `delete_listing` drops the listing's
+`stay_changes`, and the rental's `page_answers`/`calendars` when no other
+listing has that link. Spec 016's `BACKUP` in `storage.py` (other session,
+uncommitted at the time) already names `calendars`, `page_answers` (unscoped)
+and `stay_changes` (children).
+
 ## What is left (2026-12-31)
 
 tasks.md was written before spec 015 and the spec 007 watcher read fewo-direkt.
