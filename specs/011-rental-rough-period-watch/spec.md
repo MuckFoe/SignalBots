@@ -53,9 +53,9 @@ compares stays, not single days.
   remember each stay's state and price. For fewo-direkt it SHALL load each
   rental's page once a day, read its date calendar (every day's state and
   nightly price for the coming months) and work out every stay from it. That
-  load is a dated link for one stay (one that just became free, else the
-  cheapest free one, else the earliest), so that stay also gets the site's exact
-  total; the other prices are estimates from the calendar. The HomeToGo family
+  load is a dated link for one stay (one asked for by hand, else one never
+  answered, else one that just became free, else the cheapest free one, else the
+  earliest), so that stay also gets the site's exact total; the other prices are estimates from the calendar. The HomeToGo family
   is asked for each stay at random times through the day.
 - **FR8** – WHEN a stay changes from free to not free THE SYSTEM SHALL tell the
   chat that it is no longer available, probably booked.

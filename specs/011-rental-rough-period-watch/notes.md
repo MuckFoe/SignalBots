@@ -252,6 +252,30 @@ and `stay_changes` (children).
   that paging back sends no data request. The mini did not answer SSH or the
   reader's port at 14:20–14:27 (router reachable).
 
+## Task 10 done (2026-12-31)
+
+`browser_sites`: `rentals_of` (link + guests → listings and future stays; a
+rough watch's stays from `period.stays_for`), `next_rental` (asked, never read,
+oldest; due after 20 h, from the calendar's or the newest answer's time),
+`dated_stay`, `answer_from_calendar` (new stays answered from a calendar read in
+the last 20 h, no load), and `_tick_site` (one load, calendar saved, every stay
+answered or its try counted, exact listings reported through
+`poller.poll_targets` as before). `ask` marks one stay: that is enough to put the
+rental first. Tests: `RentalLoaderTest` (10), with the live Almhütte calendar.
+
+Beyond the re-cut:
+- **Order of the dated stay** got "never answered" after "asked by hand" (spec
+  FR7 updated). Among never answered and earliest, exact watches go first, then
+  stays the stored calendar allows an arrival on: a rough period starts on any
+  weekday, the Almhütte takes Saturday arrivals only, and a link dated for a
+  Thursday would waste the exact total on "kein Check-in möglich".
+- "Just became free" = a `stay_changes` row to free in the last 20 h on a
+  listing of the rental (task 12 writes them).
+- Rough listings are not reported yet (task 12 records their changes). The
+  nightly poller would still treat a rough row as one stay over the whole
+  period (task 17); no rough watch can be created before task 13.
+- Not checked live: a load with `calendar_from` before the link's month (task 6).
+
 ## What is left (2026-12-31)
 
 tasks.md was written before spec 015 and the spec 007 watcher read fewo-direkt.

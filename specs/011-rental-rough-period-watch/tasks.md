@@ -33,7 +33,7 @@ touches a live site or the live model.
 - [x] **7** — `[P]` LLM client takes any schema
 - [ ] **8** — `[P]` Read free text with the LLM
 - [ ] **9** — `[P]` Ask any site for one stay
-- [ ] **10** — `[P]` Pick the next load and keep the pace
+- [x] **10** — `[P]` Pick the next load and keep the pace
 - [ ] **11** — `[P]` Move the stored fewo-direkt rentals over
 - [ ] **12** — `[P]` Record answers, changes and failed days
 - [ ] **13** — `[P]` Add dialogue: period and lengths

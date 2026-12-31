@@ -1,15 +1,19 @@
 """Sites whose price and availability only a browser can read, for the watcher (spec 007 FR4, spec 015).
 
 fewo-direkt loads price and availability with JavaScript, so the plain page read finds neither.
-Here the page is loaded through the page reader on the Mac mini, one stay at a time, in the
-tier and at the pace spec 015 allows (`page_tiers.read_stay`). The answer for a stay
-(link, check-in, nights, guests) is kept in `page_answers`. All chats that watch that stay
-share it, and the poller takes price and availability from it, never from the plain page.
+Here the page is loaded through the page reader on the Mac mini, in the tier and at the pace
+spec 015 allows (`page_tiers.read_stay`). Since spec 011's calendar mode a load is per rental (link
+and guest count): the link is dated for one stay, and the reader also returns the date calendar,
+from which every stay of every listing on that rental, exact or rough, gets its answer. The answer
+for a stay (link, check-in, nights, guests) is kept in `page_answers`, the calendar in `calendars`.
+All chats that watch a stay share its answer, and the poller takes price and availability from it,
+never from the plain page.
 
-`tick` runs every few minutes in the background. It loads at most one stay per site when the
-site's next slot has come, the stays a chat asked for first, then the ones never read, then the
-oldest. After a read, every listing with that stay is checked again, so a change reaches the
-chat right away instead of the next night.
+`tick` runs every few minutes in the background. It first answers new stays from a calendar read
+today, then loads at most one rental per site when the site's next slot has come: rentals a chat
+asked for first, then the ones never read, then the oldest (a rental is due after 20 hours). After
+a read, every exact listing on that rental is checked again, so a change reaches the chat right
+away instead of the next night.
 
 Nothing loads while PAGE_READER_URL or PAGE_READER_TOKEN is unset: the watcher then reads these
 sites as before (no price).
@@ -19,13 +23,15 @@ from __future__ import annotations
 import logging
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Iterable
 from urllib.parse import urlsplit
 
 import page_reader_client
 import page_tiers
+import period
+import watch_store
 from page_tiers import BERLIN, StayAnswer
 
 logger = logging.getLogger(__name__)
@@ -212,6 +218,10 @@ def apply_answer(storage, url: str, check_in: date, check_out: date, guests: int
 
 
 # --- the background loader --------------------------------------------------------------------
+#
+# fewo-direkt (spec 011 calendar mode, task 10): the unit of a load is a rental, a link with a guest
+# count. One load reads its date calendar and answers every stay of every listing on it, exact and
+# rough. The link is dated for one stay, which also gets the page's exact total.
 
 
 @dataclass(frozen=True)
@@ -225,9 +235,32 @@ class Stay:
     def key(self) -> tuple:
         return self.url, self.check_in.isoformat(), self.nights, self.guests
 
+    @property
+    def dates(self) -> tuple[date, int]:
+        return self.check_in, self.nights
+
+
+@dataclass
+class Rental:
+    url: str
+    guests: int
+    rows: list = field(default_factory=list)
+    stays: dict = field(default_factory=dict)   # Stay.key -> Stay
+    exact: set = field(default_factory=set)     # keys of stays an exact watch asks for
+
+
+def is_rough(row) -> bool:
+    return "kind" in row.keys() and row["kind"] == "rough"
+
 
 def stays_of(poller, row, today: date) -> list[Stay]:
-    """The stays the watcher checks for a listing (its own, or its trips' dates), not yet begun."""
+    """The stays the watcher checks for a listing, not yet begun: a rough watch's stays from its
+    period and lengths (spec 011 FR7), else its own or its trips' dates."""
+    if is_rough(row):
+        start, end = date.fromisoformat(str(row["check_in"])), date.fromisoformat(str(row["check_out"]))
+        pairs = period.stays_for(start, end, watch_store.parse_lengths(row["lengths"]))
+        return [Stay(row["url"], check_in, nights, int(row["guests"])) for check_in, nights in pairs
+                if check_in >= today]
     stays = []
     for start, end, guests in poller.stays_of(row):
         if start >= today and end > start:
@@ -235,34 +268,95 @@ def stays_of(poller, row, today: date) -> list[Stay]:
     return stays
 
 
-def _rank(answer: dict | None, now: datetime):
-    """Sort key for a due stay, None when it is not due."""
-    if answer and answer.get("asked_scope"):
-        return 0, answer.get("asked_at") or ""
-    if not answer or not answer.get("read_at"):
+def rentals_of(storage, poller, adapter, today: date) -> dict[tuple, Rental]:
+    """(link, guests) -> the listings and future stays on it, for `adapter`'s site."""
+    rentals: dict[tuple, Rental] = {}
+    for row in storage.list_all_active_listings():
+        if not adapter.matches(row["url"]) or ("ended_at" in row.keys() and row["ended_at"]):
+            continue
+        for stay in stays_of(poller, row, today):
+            rental = rentals.setdefault((stay.url, stay.guests), Rental(stay.url, stay.guests))
+            if all(other["id"] != row["id"] for other in rental.rows):
+                rental.rows.append(row)
+            rental.stays[stay.key] = stay
+            if not is_rough(row):
+                rental.exact.add(stay.key)
+    return rentals
+
+
+def _last_read(storage, rental: Rental, answers: dict) -> str | None:
+    """When the rental was last loaded: its calendar, else the newest answer of its stays."""
+    _, calendar_at = storage.get_calendar(rental.url, rental.guests)
+    read = [a["read_at"] for a in answers.values() if a and a.get("read_at")]
+    return max([t for t in [calendar_at, *read] if t], default=None)
+
+
+def _rank_rental(storage, rental: Rental, answers: dict, now: datetime):
+    """Sort key for a due rental, None when it is not due: asked by hand, never read, oldest."""
+    asked = [a["asked_at"] or "" for a in answers.values() if a and a.get("asked_scope")]
+    if asked:
+        return 0, min(asked)
+    last = _last_read(storage, rental, answers)
+    if last is None:
         return 1, ""
-    if now - datetime.fromisoformat(answer["read_at"]) >= REFRESH:
-        return 2, answer["read_at"]
+    if now - datetime.fromisoformat(last) >= REFRESH:
+        return 2, last
     return None
 
 
-def next_stay(storage, poller, adapter, now: datetime) -> tuple[Stay, list] | None:
-    """The most urgent due stay of `adapter`'s site, and the listing rows that watch it."""
+def next_rental(storage, poller, adapter, now: datetime) -> tuple[Rental, dict] | None:
+    """The most urgent due rental of `adapter`'s site and its stays' stored answers."""
     today = now.astimezone(BERLIN).date()
-    found: dict[tuple, tuple[Stay, list]] = {}
-    for row in storage.list_all_active_listings():
-        if not adapter.matches(row["url"]):
-            continue
-        for stay in stays_of(poller, row, today):
-            found.setdefault(stay.key, (stay, []))[1].append(row)
     ranked = []
-    for key, (stay, rows) in found.items():
-        rank = _rank(storage.get_page_answer(*key), now)
+    for rental in rentals_of(storage, poller, adapter, today).values():
+        answers = {key: storage.get_page_answer(*key) for key in rental.stays}
+        rank = _rank_rental(storage, rental, answers, now)
         if rank is not None:
-            ranked.append((rank, stay.check_in, key))
+            ranked.append((rank, rental.url, rental.guests, rental, answers))
     if not ranked:
         return None
-    return found[min(ranked)[2]]
+    best = min(ranked, key=lambda item: item[:3])
+    return best[3], best[4]
+
+
+def _recently_free(storage, rental: Rental, now: datetime) -> dict[tuple, str]:
+    """(check-in, nights) -> newest time a listing on the rental saw that stay turn free."""
+    ids = [row["id"] for row in rental.rows]
+    if not ids:
+        return {}
+    since = (now - REFRESH).astimezone(timezone.utc).isoformat(timespec="seconds")
+    with storage._connect() as conn:
+        rows = conn.execute(
+            f"SELECT check_in, nights, MAX(seen_at) FROM stay_changes WHERE new_state = 'free' AND seen_at >= ?"
+            f" AND listing_id IN ({','.join('?' * len(ids))}) GROUP BY check_in, nights", (since, *ids)).fetchall()
+    return {(row[0], row[1]): row[2] for row in rows}
+
+
+def dated_stay(storage, rental: Rental, answers: dict, now: datetime) -> Stay:
+    """The stay the load's link is dated for: asked by hand, else never answered, else one that just
+    became free, else the cheapest free one with only an estimate, else the earliest. Among never
+    answered and earliest, exact watches go first, then stays whose arrival the stored calendar
+    allows (a rough period starts on any weekday, a house may take arrivals only on Saturdays)."""
+    days, _ = storage.get_calendar(rental.url, rental.guests)
+    arrivals = {day["date"] for day in days if day.get("selectable")}
+    stays = sorted(rental.stays.values(), key=lambda s: (s.key not in rental.exact,
+                                                         s.check_in.isoformat() not in arrivals, s.check_in, s.nights))
+    answer = lambda s: answers.get(s.key) or {}  # noqa: E731
+    asked = [s for s in stays if answer(s).get("asked_scope")]
+    if asked:
+        return min(asked, key=lambda s: answer(s).get("asked_at") or "")
+    never = [s for s in stays if not answer(s).get("read_at")]
+    if never:
+        return never[0]
+    estimated = [s for s in stays if answer(s).get("state") == "free" and answer(s).get("price_estimated")]
+    turned = _recently_free(storage, rental, now)
+    recent = [s for s in estimated if (s.check_in.isoformat(), s.nights) in turned]
+    if recent:
+        return max(recent, key=lambda s: turned[(s.check_in.isoformat(), s.nights)])
+    priced = [s for s in estimated if answer(s).get("total_price") is not None]
+    if priced:
+        return min(priced, key=lambda s: (answer(s)["total_price"], s.check_in))
+    return stays[0]
 
 
 def later_at(storage, url: str, now: datetime) -> datetime | None:
@@ -286,6 +380,7 @@ def ask(storage, poller, row, scope_id: str, now: datetime) -> str | None:
         if not answer or not answer.get("read_at") or now - datetime.fromisoformat(answer["read_at"]) > ASKED_FRESH:
             storage.ask_page_answer(*stay.key, scope_id, now)
             asked = True
+            break  # one asked stay makes the rental's next load come first; it answers all of them
     return "later" if asked else None
 
 
@@ -303,40 +398,80 @@ def tick(storage, poller, now: datetime, report: Callable[[list, Iterable[str], 
     return loaded
 
 
+def answer_from_calendar(storage, poller, adapter, now: datetime) -> int:
+    """Stays never answered on a rental whose stored calendar is fresh get their answer without a
+    load (a watch added after today's load). Returns how many stays were answered."""
+    today = now.astimezone(BERLIN).date()
+    answered = 0
+    for rental in rentals_of(storage, poller, adapter, today).values():
+        days, read_at = storage.get_calendar(rental.url, rental.guests)
+        if not days or now - datetime.fromisoformat(read_at) >= REFRESH:
+            continue
+        for key, stay in rental.stays.items():
+            before = storage.get_page_answer(*key)
+            if before and before.get("read_at"):
+                continue
+            answer = adapter.read_calendar(days, stay.check_in, stay.nights)
+            if answer.outcome == "answered":
+                storage.save_page_answer(*key, answer.state, answer.total_price, answer.currency, {},
+                                         datetime.fromisoformat(read_at), price_estimated=answer.price_estimated)
+                answered += 1
+    return answered
+
+
 def _tick_site(storage, poller, adapter, now, report, load, signal_client) -> int:
     if storage.get_site_state(adapter.site).get("paused_at"):
         return 0
+    answer_from_calendar(storage, poller, adapter, now)
     if page_tiers.next_slot(storage, adapter.site, now) > now:
         return 0
-    due = next_stay(storage, poller, adapter, now)
+    due = next_rental(storage, poller, adapter, now)
     if due is None:
         return 0
-    stay, rows = due
-    before = storage.get_page_answer(*stay.key)
-    asked_scope = before.get("asked_scope") if before else None
-    listing = {"id": rows[0]["id"], "url": stay.url, "guests": stay.guests}
+    rental, before = due
+    dated = dated_stay(storage, rental, before, now)
+    asked_scopes = sorted({a["asked_scope"] for a in before.values() if a and a.get("asked_scope")})
+    listing = {"id": rental.rows[0]["id"], "url": rental.url, "guests": rental.guests}
+    window = adapter.calendar_request(s.dates for s in rental.stays.values())
     facts: dict[str, Any] = {}
+    page: dict[str, Any] = {}
 
     def load_page(url, wait_for, browser):
-        result = (load or page_reader_client.load)(url, wait_for, browser)
+        months_from, months = window if window else (None, 0)
+        result = (load or page_reader_client.load)(url, wait_for, browser, calendar_months=months,
+                                                   calendar_from=months_from)
         if result.outcome == "ok":
             facts.update(adapter.facts(result.text))
+            page.update(text=result.text, calendar=result.calendar)
         return result
 
-    answer = page_tiers.read_stay(storage, adapter, listing, stay.check_in, stay.nights, now,
-                                  on_demand=bool(asked_scope), load=load_page, signal_client=signal_client)
-    if answer.outcome != "answered":
-        logger.info("Browser read of %s %s: %s", adapter.site, stay.check_in, answer.outcome)
-        return 1 if answer.outcome in ("refused", "failed", "unclear") else 0
-    storage.save_page_answer(*stay.key, answer.state, answer.total_price, answer.currency, facts, now)
-    first = not before or not before.get("read_at")
+    answer = page_tiers.read_stay(storage, adapter, listing, dated.check_in, dated.nights, now,
+                                  on_demand=bool(asked_scopes), load=load_page, signal_client=signal_client)
+    if "text" not in page:  # refused, failed, postponed or paused: nothing was read
+        logger.info("Browser read of %s %s: %s", adapter.site, dated.check_in, answer.outcome)
+        return 1 if answer.outcome in ("refused", "failed") else 0
+    if page["calendar"]:
+        storage.save_calendar(rental.url, rental.guests, page["calendar"], now)
+    answers = adapter.stay_answers(page["text"], page["calendar"], dated.dates,
+                                   [s.dates for s in rental.stays.values()])
+    for key, stay in rental.stays.items():
+        result = answers[stay.dates]
+        if result.outcome == "answered":
+            storage.save_page_answer(*key, result.state, result.total_price, result.currency,
+                                     facts if stay == dated else {}, now, price_estimated=result.price_estimated)
+        else:
+            storage.count_page_try(*key)
     outcomes = []
-    for row in rows:
+    for row in rental.rows:
+        if is_rough(row):
+            continue  # rough watches record and tell their changes themselves (spec 011 task 12)
         for outcome in poller.poll_targets(row):
-            if _is_stay(outcome, stay) and first:
+            stay = next((s for s in rental.stays.values() if _is_stay(outcome, s)), None)
+            if stay is not None and not (before.get(stay.key) or {}).get("read_at"):
                 outcome.first_read = True
             outcomes.append(outcome)
-    report(outcomes, [asked_scope] if asked_scope else [], first)
+    first = any(getattr(o, "first_read", False) for o in outcomes)
+    report(outcomes, asked_scopes, first)
     return 1
 
 
@@ -350,4 +485,3 @@ def _is_stay(outcome, stay: Stay) -> bool:
     except ValueError:
         return False
     return str(row["check_in"]) == stay.check_in.isoformat() and nights == stay.nights
-

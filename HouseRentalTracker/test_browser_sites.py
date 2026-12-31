@@ -1,6 +1,7 @@
 """fewo-direkt prices through the page reader, at spec 015's pace (browser_sites)."""
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
@@ -19,6 +20,7 @@ HERE = Path(__file__).parent / "testdata" / "fewo_direkt"
 FREE = (HERE / "free.txt").read_text()
 NO_CHECK_IN = (HERE / "no_check_in.txt").read_text()
 URL = "https://www.fewo-direkt.de/ferienwohnung-ferienhaus/p11203372"
+VILLA = "https://www.fewo-direkt.de/ferienwohnung-ferienhaus/p5063037"
 SCOPE = "group:g"
 ENV = {"PAGE_READER_URL": "http://mini:8765", "PAGE_READER_TOKEN": "t"}
 
@@ -67,12 +69,14 @@ class StaticRegistry:
 
 
 class FakeReader:
-    def __init__(self, text=FREE, outcome="ok"):
-        self.text, self.outcome, self.calls = text, outcome, []
+    def __init__(self, text=FREE, outcome="ok", calendar=None):
+        self.text, self.outcome, self.calendar, self.calls, self.windows = text, outcome, calendar, [], []
 
-    def __call__(self, url, wait_for, browser):
+    def __call__(self, url, wait_for, browser, calendar_months=0, calendar_from=None):
         self.calls.append((url, browser))
-        return LoadResult(self.outcome, self.text if self.outcome == "ok" else "", None)
+        self.windows.append((calendar_from, calendar_months))
+        ok = self.outcome == "ok"
+        return LoadResult(self.outcome, self.text if ok else "", None, self.calendar if ok else None)
 
 
 class LoaderTest(unittest.TestCase):
@@ -87,12 +91,16 @@ class LoaderTest(unittest.TestCase):
         self.reports = []
         self.reader = FakeReader()
 
-    def add(self, scope=SCOPE, label="Almhütte", check_in=date(2027, 7, 3), nights=7, guests=10):
-        result, dm, dk = self.poller.initial_scrape(scope, URL, "json_ld", check_in,
+    def add(self, scope=SCOPE, label="Almhütte", check_in=date(2027, 7, 3), nights=7, guests=10, url=URL):
+        result, dm, dk = self.poller.initial_scrape(scope, url, "json_ld", check_in,
                                                     check_in + timedelta(days=nights), guests)
-        self.storage.add_listing(scope, label, URL, "json_ld", check_in, check_in + timedelta(days=nights),
+        self.storage.add_listing(scope, label, url, "json_ld", check_in, check_in + timedelta(days=nights),
                                  guests, result, dm, dk)
         return result
+
+    def add_rough(self, start, end, lengths, scope=SCOPE, label="Almhütte Sommer", url=URL, guests=10):
+        self.storage.add_listing(scope, label, url, "json_ld", start, end, guests, ScrapeResult(title=label),
+                                 None, None, lengths=lengths)
 
     def tick(self, now):
         return browser_sites.tick(self.storage, self.poller, now,
@@ -120,7 +128,7 @@ class LoaderTest(unittest.TestCase):
 
     def test_at_most_one_load_an_hour_and_not_at_night(self):
         self.add()
-        self.add(label="Zweite Woche", check_in=date(2027, 7, 10))
+        self.add(label="Villa", url=VILLA)
         self.tick(berlin(4, 10))
         self.assertEqual(self.tick(berlin(4, 10, 40)), 0)
         self.assertEqual(self.tick(berlin(4, 11, 0)), 1)
@@ -211,9 +219,6 @@ class LoaderTest(unittest.TestCase):
         self.add(check_in=date(2027, 1, 2), nights=3)
         self.assertEqual(self.tick(berlin(4, 10)), 0)
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 def calendar(start, states, prices=None):
@@ -360,3 +365,114 @@ class OneLoadTest(unittest.TestCase):
         self.assertEqual(self.site.calendar_request(stays), ("2027-07", 4))
         self.assertEqual(self.site.calendar_request([(date(2027, 1, 30), 7), (date(2029, 6, 1), 7)]), ("2027-01", 24))
         self.assertIsNone(self.site.calendar_request([]))
+
+
+
+class RentalLoaderTest(LoaderTest):
+    """Spec 011 task 10: fewo-direkt loads a rental, not a stay; one load answers every watch on it."""
+
+    def setUp(self):
+        super().setUp()
+        self.reader.calendar = json.loads((HERE / "calendar_almhuette_jul_dec_2027.json").read_text())
+
+    def answer(self, check_in, nights, url=URL):
+        return self.storage.get_page_answer(url, check_in.isoformat(), nights, 10)
+
+    def test_gentle_two_rentals_two_loads_a_day(self):
+        self.add_rough(date(2027, 7, 1), date(2027, 9, 30), (7, 14))
+        self.add_rough(date(2027, 7, 1), date(2027, 9, 30), (7, 14), label="Villa Sommer", url=VILLA)
+        loads = [self.tick(berlin(4, hour)) for hour in range(7, 23)]
+        self.assertEqual(sum(loads), 2)
+        self.assertEqual(sum(self.tick(berlin(5, hour)) for hour in range(7, 23)), 2)  # again the next day
+
+    def test_gentle_many_stays_one_load_no_two_within_an_hour(self):
+        self.add_rough(date(2027, 7, 1), date(2027, 12, 31), (7, 14))  # about 330 stays
+        self.add(label="Villa", url=VILLA)
+        times = [berlin(4, 7, m) for m in range(0, 60, 5)] + [berlin(4, 8, m) for m in range(0, 60, 5)]
+        loads = [(t, self.tick(t)) for t in times]
+        done = [t for t, n in loads if n]
+        self.assertEqual(len(done), 2)
+        self.assertGreaterEqual(done[1] - done[0], timedelta(hours=1))
+        self.assertEqual(self.tick(berlin(4, 23, 30)), 0)
+
+    def test_fr7_every_stay_of_the_watch_answered_from_one_load(self):
+        self.add_rough(date(2027, 7, 1), date(2027, 8, 31), (7, 14))
+        self.assertEqual(self.tick(berlin(4, 10)), 1)
+        self.assertEqual(len(self.reader.calls), 1)
+        self.assertEqual(self.reader.windows, [("2027-07", 2)])
+        self.assertEqual(self.answer(date(2027, 7, 3), 7)["state"], "free")
+        self.assertEqual(self.answer(date(2027, 8, 15), 14)["state"], "not_free")  # booked 8-28 August
+        self.assertEqual(self.answer(date(2027, 7, 4), 7)["state"], "not_free")    # no arrival on a Sunday
+        estimated = self.answer(date(2027, 7, 31), 7)
+        self.assertEqual((estimated["state"], estimated["price_estimated"]), ("free", 1))
+        self.assertEqual(self.storage.get_calendar(URL, 10)[1], berlin(4, 10).isoformat(timespec="seconds"))
+
+    def test_fr12_exact_and_rough_on_one_rental_share_the_load(self):
+        self.add()  # exact 3-10 July
+        self.add_rough(date(2027, 7, 1), date(2027, 8, 31), (7,), scope="group:h")
+        self.tick(berlin(4, 10))
+        self.assertEqual(len(self.reader.calls), 1)
+        self.assertIn("chkin=2027-07-03&chkout=2027-07-10", self.reader.calls[0][0])  # never answered, earliest
+        row = self.row()
+        self.assertEqual((row["total_price"], row["available"]), (4228, 1))  # exact total from the text
+        self.assertEqual(self.tick(berlin(4, 15)), 0)
+        self.assertEqual(self.tick(berlin(5, 7)), 1)  # once a day
+
+    def test_watch_added_after_today_s_load_needs_no_load(self):
+        self.add()
+        self.tick(berlin(4, 10))
+        self.add_rough(date(2027, 9, 1), date(2027, 9, 30), (7,), scope="group:h")
+        self.assertEqual(self.tick(berlin(4, 12)), 0)
+        self.assertEqual(len(self.reader.calls), 1)
+        self.assertEqual(self.answer(date(2027, 9, 4), 7)["state"], "free")   # a Saturday in September
+        self.assertEqual(self.answer(date(2027, 9, 5), 7)["state"], "not_free")
+
+    def test_asked_rental_first_then_never_read_then_oldest(self):
+        self.add()
+        self.tick(berlin(4, 10))
+        self.add(label="Villa", url=VILLA, scope="group:h")
+        self.assertEqual(browser_sites.ask(self.storage, self.poller, self.row(), SCOPE, berlin(4, 12)), "later")
+        self.tick(berlin(4, 12))
+        self.assertIn("p11203372", self.reader.calls[-1][0])  # asked beats never read
+        self.tick(berlin(4, 13))
+        self.assertIn("p5063037", self.reader.calls[-1][0])
+
+    def test_dated_stay_order(self):
+        self.add_rough(date(2027, 7, 1), date(2027, 8, 31), (7,))
+        rental = next(iter(browser_sites.rentals_of(self.storage, self.poller, browser_sites.FewoDirekt(),
+                                                    date(2027, 1, 4)).values()))
+        july3, july31, july4 = (rental.stays[(URL, d, 7, 10)] for d in ("2027-07-03", "2027-07-31", "2027-07-04"))
+        free = lambda price: {"read_at": "x", "state": "free", "price_estimated": 1, "total_price": price}  # noqa
+        answers = {key: {"read_at": "x", "state": "not_free"} for key in rental.stays}
+        pick = lambda: browser_sites.dated_stay(self.storage, rental, answers, berlin(4, 10))  # noqa: E731
+        self.assertEqual(pick().check_in, date(2027, 7, 1))  # nothing known: the earliest
+        self.storage.save_calendar(URL, 10, self.reader.calendar, berlin(4, 9))
+        self.assertEqual(pick(), july3)  # the earliest the calendar allows an arrival on
+        answers[july31.key], answers[july3.key] = free(4375.0), free(4200.0)
+        self.assertEqual(pick(), july3)  # the cheapest free one
+        self.storage.add_stay_change(rental.rows[0]["id"], "2027-07-31", 7, "free", 4375.0, True, berlin(4, 9))
+        self.assertEqual(pick(), july31)  # just became free
+        answers[july4.key] = {}
+        self.assertEqual(pick(), july4)  # never answered
+        answers[july3.key] = {**answers[july3.key], "asked_scope": SCOPE, "asked_at": "y"}
+        self.assertEqual(pick(), july3)  # asked by hand
+
+    def test_no_calendar_answers_the_dated_stay_and_counts_tries(self):
+        self.reader.calendar = None
+        self.add()  # exact 3-10 July goes first among the never answered
+        self.add_rough(date(2027, 7, 1), date(2027, 7, 31), (7,), scope="group:h")
+        self.tick(berlin(4, 10))
+        self.assertEqual(self.answer(date(2027, 7, 3), 7)["total_price"], 4228)
+        other = self.answer(date(2027, 7, 10), 7)
+        self.assertEqual((other["read_at"], other["tries"]), (None, 1))
+
+    def test_fr14_refused_load_answers_nothing(self):
+        self.add_rough(date(2027, 7, 1), date(2027, 7, 31), (7,))
+        self.reader.outcome = "refused"
+        self.tick(berlin(4, 10))
+        self.assertIsNone(self.answer(date(2027, 7, 3), 7))
+        self.assertEqual(self.storage.get_calendar(URL, 10), ([], None))
+
+
+if __name__ == "__main__":
+    unittest.main()
