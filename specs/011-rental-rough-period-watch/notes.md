@@ -199,7 +199,29 @@ Akzeptieren") was still open over the date field: the reader declined only after
 2 s of waiting, and this page answered sooner. So fast loads never declined
 cookies (against the Privacy rule). Fixed: a fast page declines before it
 returns, and the calendar step declines before opening the picker. Deployed
-11:4x; next ordinary load allowed from 12:20.
+11:48.
+
+**Second live calendar load (11:51, same link, user lifted our own cap once):**
+the 11:20 entry was taken out of `loads.json` and the load went through the
+reader, so the ledger counts from 11:51. `ok`, **0 refused requests**, 11.4 s,
+**184 days (1 Jul–31 Dec 2027)**, 31 min after the previous load. Saved as
+`HouseRentalTracker/testdata/fewo_direkt/calendar_almhuette_jul_dec_2027.json`.
+- **Real bookings show up:** 25 Jul pm – 31 Jul am, **8 Aug pm – 28 Aug am** (so the
+  bot's "kein Check-in möglich" for 15–29 Aug means booked), 26 Dec pm onwards.
+  Bookings are `pm-unavailable` (arrival day), `unavailable`, `am-unavailable`
+  (departure day, selectable with a price: a new arrival is possible).
+- **Almhütte = Saturday to Saturday:** only Saturdays are selectable with a price
+  (600 €/night in July, 533 € in October). Every other day is `available` but not
+  selectable. So for this house most rough-watch stays (non-Saturday arrivals)
+  are "not free" because no one can arrive that day, which is not the same as booked. FR8 messages only
+  on a change, so this gives no false "booked" message, but the summary and
+  `overview` should count only stays with a possible arrival.
+- **Estimate vs exact:** 3–10 July from the calendar 7 × 600 = **4.200 €**; the page's
+  exact total **4.203 €** (incl. "Frühbucherangebot: 1.619 € Rabatt"). The
+  nightly price already includes the discount here.
+- `read_calendar` on it: 3–10 Jul free, 31 Jul–7 Aug free, 14/15–28/29 Aug not
+  free, 17–31 Jul (14 n) not free, 3–10 Oct (Sunday) not free. Tests in
+  `test_browser_sites.LiveCalendarTest`.
 
 ## What is left (2026-12-31)
 

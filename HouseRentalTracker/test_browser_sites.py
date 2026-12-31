@@ -267,3 +267,31 @@ class CalendarStayTest(unittest.TestCase):
 
     def test_reads_the_stay_at_its_own_dates(self):
         self.assertEqual(self.read("bbffff", offset=2).state, "free")
+
+
+class LiveCalendarTest(unittest.TestCase):
+    """The Almhütte's calendar from the live load of 2026-12-31 11:51 (Saturday arrivals, bookings
+    25-31 July and 8-28 August 2027; the page's exact total for 3-10 July was 4,203 €)."""
+
+    def setUp(self):
+        import json
+        path = Path(__file__).with_name("testdata") / "fewo_direkt" / "calendar_almhuette_jul_dec_2027.json"
+        self.days = json.loads(path.read_text())
+
+    def read(self, y, m, d, nights):
+        return browser_sites.FewoDirekt.read_calendar(self.days, date(y, m, d), nights)
+
+    def test_saturday_week_is_free_at_about_the_page_s_total(self):
+        answer = self.read(2027, 7, 3, 7)
+        self.assertEqual((answer.state, answer.total_price, answer.price_estimated), ("free", 4200.0, True))
+
+    def test_the_watched_august_stay_is_booked(self):
+        self.assertEqual(self.read(2027, 8, 15, 14).state, "not_free")
+        self.assertEqual(self.read(2027, 8, 14, 14).state, "not_free")
+
+    def test_arrival_on_a_check_out_morning(self):
+        self.assertEqual(self.read(2027, 7, 31, 7).state, "free")
+
+    def test_two_weeks_into_a_booking_and_a_sunday_arrival_are_not_free(self):
+        self.assertEqual(self.read(2027, 7, 17, 14).state, "not_free")
+        self.assertEqual(self.read(2027, 10, 3, 7).state, "not_free")
