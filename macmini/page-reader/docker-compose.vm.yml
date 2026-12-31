@@ -1,0 +1,17 @@
+# The page reader on the bots VM, its own compose project in /home/signalbot/page-reader.
+# Reached only from the VM itself (127.0.0.1) and from the bots' network.
+services:
+  page-reader:
+    build: .
+    container_name: page-reader
+    restart: unless-stopped
+    init: true             # xvfb-run as PID 1 waits forever for the screen's ready signal
+    shm_size: 1gb          # Chrome needs more than Docker's 64 MB
+    mem_limit: 1500m       # a load must not starve the bots
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - reader-data:/data
+      - ./token:/run/page-reader-token:ro
+volumes:
+  reader-data:
