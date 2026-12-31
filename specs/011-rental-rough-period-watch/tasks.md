@@ -29,7 +29,7 @@ touches a live site or the live model.
 - [x] **3** — Run the one-day trial: go or no-go (go, 2026-12-30; see notes)
 - [x] **4** — `[P]` Read periods and lengths by rules, list the stays
 - [x] **5** — `[P]` Tables and storage functions
-- [ ] **6** — `[P]` fewo-direkt adapter
+- [x] **6** — `[P]` fewo-direkt adapter
 - [x] **7** — `[P]` LLM client takes any schema
 - [ ] **8** — `[P]` Read free text with the LLM
 - [ ] **9** — `[P]` Ask any site for one stay

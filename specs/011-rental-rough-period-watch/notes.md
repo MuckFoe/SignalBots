@@ -234,7 +234,7 @@ listing has that link. Spec 016's `BACKUP` in `storage.py` (other session,
 uncommitted at the time) already names `calendars`, `page_answers` (unscoped)
 and `stay_changes` (children).
 
-## Task 6 (2026-12-31): code done, one live check open
+## Task 6 done (2026-12-31)
 
 - Reader: `calendar_from` ("YYYY-MM") pages back with the picker's previous
   button, then forward; the answer holds exactly `calendar_months` months from
@@ -248,9 +248,11 @@ and `stay_changes` (children).
 - `page_tiers` is unchanged: task 10's tick passes the calendar arguments in
   its `load_page` wrapper and keeps the calendar from the result, as it does
   with the facts.
-- **Open:** the new reader is not on the mini yet, and one live load must show
-  that paging back sends no data request. The mini did not answer SSH or the
-  reader's port at 14:20–14:27 (router reachable).
+- **Live check done (14:33):** reader deployed 14:32; Almhütte dated 2–9 Oct
+  2027 with `calendar_from` 2027-07, 4 months: `ok`, **0 refused requests**,
+  10.3 s, 123 days (1 Jul–31 Oct), every day the same as the 11:51 load. The
+  page's exact total 3.730 € vs the calendar estimate 7 × 533 = 3.731 €. (The
+  mini had not answered SSH or the reader's port at 14:20–14:27, back at 14:30.)
 
 ## Task 10 done (2026-12-31)
 
@@ -274,7 +276,6 @@ Beyond the re-cut:
 - Rough listings are not reported yet (task 12 records their changes). The
   nightly poller would still treat a rough row as one stay over the whole
   period (task 17); no rough watch can be created before task 13.
-- Not checked live: a load with `calendar_from` before the link's month (task 6).
 
 ## What is left (2026-12-31)
 
